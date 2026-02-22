@@ -39,16 +39,21 @@ export function getTodayAttendanceConfig() {
   return { openTime: '18:00', lateThreshold: '18:31', label: '토요일 모임' };
 }
 
-export function getAttendanceStatus(closeTime = "23:59", openTime = null) {
+export function getAttendanceStatus(openTime, closeTime = '23:59', lateThreshold = null) {
   const kst = getKSTNow();
   const hour = kst.getHours();
   const minute = kst.getMinutes();
-  const [closeHour, closeMin] = closeTime.split(':').map(Number);
-  const effectiveOpenTime = openTime || getTodayAttendanceConfig().openTime;
-  const [openHour, openMin] = effectiveOpenTime.split(':').map(Number);
+  const now = hour * 60 + minute;
 
-  if (hour < openHour || (hour === openHour && minute < openMin)) return 'early';
-  if (hour > closeHour || (hour === closeHour && minute >= closeMin)) return 'closed';
+  const [openH, openM] = openTime.split(':').map(Number);
+  const [closeH, closeM] = closeTime.split(':').map(Number);
+
+  if (now < openH * 60 + openM) return 'early';
+  if (now >= closeH * 60 + closeM) return 'closed';
+  if (lateThreshold) {
+    const [lateH, lateM] = lateThreshold.split(':').map(Number);
+    if (now >= lateH * 60 + lateM) return 'late';
+  }
   return 'present';
 }
 

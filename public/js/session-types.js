@@ -1,8 +1,8 @@
 // 세션 타입 정의 - 5개 고정 모임 타입
 
 export const SESSION_TYPES = {
-  saturday_practice: { label: '찬양팀 연습', auto: true, day: 6, defaultOpen: '08:00', defaultClose: '09:00', configOpenKey: 'satOpenTime', configCloseKey: 'satCloseTime' },
-  sunday_prayer:     { label: '주일 아침 기도', auto: true, day: 0, defaultOpen: '09:00', defaultClose: '10:30', configOpenKey: 'sunOpenTime', configCloseKey: 'sunCloseTime' },
+  saturday_practice: { label: '찬양팀 연습', auto: true, day: 6, defaultOpen: '18:00', defaultLate: '18:31', defaultClose: '21:00', configOpenKey: 'satOpenTime', configLateKey: 'satLateTime', configCloseKey: 'satCloseTime' },
+  sunday_prayer:     { label: '주일 아침 기도', auto: true, day: 0, defaultOpen: '08:50', defaultLate: '09:06', defaultClose: '10:30', configOpenKey: 'sunOpenTime', configLateKey: 'sunLateTime', configCloseKey: 'sunCloseTime' },
   purify:            { label: '퓨리파이', auto: false },
   evening_praise:    { label: '저녁찬양', auto: false },
   offering_song:     { label: '헌금송', auto: false },

@@ -32,8 +32,9 @@ export async function getOrCreateAutoSession(sessionType, adminUid = null) {
     const config = await getAppConfig();
     const openTime = config[info.configOpenKey] || info.defaultOpen;
     const closeTime = config[info.configCloseKey] || info.defaultClose;
+    const lateThreshold = config[info.configLateKey] || info.defaultLate;
 
-    await createSession(sessionId, token, adminUid, openTime, closeTime, sessionType);
+    await createSession(sessionId, token, adminUid, openTime, closeTime, sessionType, lateThreshold);
     const newSession = await getSession(sessionId);
     sessionCache.set(sessionId, { data: newSession, ts: Date.now() });
     return { exists: true, session: newSession, sessionId, date: today, sessionType };
