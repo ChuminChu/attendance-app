@@ -1,6 +1,6 @@
-import { getSession, createSession, getSessionsByDate, getAppConfig } from './db.js';
+import { getSession, createSession, getSessionsByDate } from './db.js';
 import { getTodayDateString, isAttendanceDay, getKSTNow } from './utils.js';
-import { getSessionId } from './session-types.js';
+import { getSessionId, SESSION_TYPES } from './session-types.js';
 
 // 세션 메모리 캐시 - 동시 접속 시 같은 세션 문서 반복 읽기 방지
 const sessionCache = new Map();
@@ -28,19 +28,11 @@ export async function getOrCreateAutoSession(sessionType, adminUid = null) {
 
   if (adminUid) {
     const token = generateToken();
-    const config = await getAppConfig();
-    const day = getKSTNow().getDay();
+    const info = SESSION_TYPES[sessionType];
+    const openTime = info.openTime;
+    const closeTime = info.closeTime;
 
-    let openTime, lateThreshold;
-    if (day === 0) {
-      openTime = config.sunOpenTime || '09:00';
-      lateThreshold = config.sunLateThreshold || '09:05';
-    } else {
-      openTime = config.satOpenTime || config.openTime || '18:00';
-      lateThreshold = config.satLateThreshold || config.lateThreshold || '18:31';
-    }
-
-    await createSession(sessionId, token, adminUid, openTime, lateThreshold, sessionType);
+    await createSession(sessionId, token, adminUid, openTime, closeTime, sessionType);
     const newSession = await getSession(sessionId);
     sessionCache.set(sessionId, { data: newSession, ts: Date.now() });
     return { exists: true, session: newSession, sessionId, date: today, sessionType };
@@ -50,7 +42,7 @@ export async function getOrCreateAutoSession(sessionType, adminUid = null) {
 }
 
 // 수동 세션: 퓨리파이, 저녁찬양, 헌금송
-export async function createManualSession(adminUid, dateStr, sessionType, openTime, lateThreshold) {
+export async function createManualSession(adminUid, dateStr, sessionType, openTime, closeTime) {
   const sessionId = getSessionId(dateStr, sessionType);
 
   const existing = await getSession(sessionId);
@@ -59,7 +51,7 @@ export async function createManualSession(adminUid, dateStr, sessionType, openTi
   }
 
   const token = generateToken();
-  await createSession(sessionId, token, adminUid, openTime, lateThreshold, sessionType);
+  await createSession(sessionId, token, adminUid, openTime, closeTime, sessionType);
   const newSession = await getSession(sessionId);
   sessionCache.set(sessionId, { data: newSession, ts: Date.now() });
   return { exists: true, session: newSession, sessionId, date: dateStr, sessionType, alreadyExisted: false };

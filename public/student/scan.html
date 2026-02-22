@@ -114,8 +114,13 @@
           return;
         }
 
-        // 출석/지각 판단
-        const status = getAttendanceStatus(validation.session.lateThreshold, validation.session.openTime);
+        // 마감 시간 확인
+        const closeTime = validation.session.closeTime || '23:59';
+        const status = getAttendanceStatus(closeTime, validation.session.openTime);
+        if (status === 'closed') {
+          showResult('error', '출석이 마감되었습니다', `${closeTime}에 출석이 마감되었습니다`);
+          return;
+        }
 
         // 출석 기록 생성
         await withTimeout(createAttendanceRecord(
@@ -123,16 +128,12 @@
           studentId,
           studentName,
           studentGrade,
-          status,
+          'present',
           'qr_scan',
           'self'
         ));
 
-        if (status === 'present') {
-          showResult('success', '출석 완료!', `${studentName}님, 출석이 확인되었습니다`);
-        } else {
-          showResult('late', '지각 처리', `${studentName}님, 지각으로 처리되었습니다`);
-        }
+        showResult('success', '출석 완료!', `${studentName}님, 출석이 확인되었습니다`);
       } catch (e) {
         const msg = e.message === 'timeout'
           ? '네트워크 연결이 불안정합니다. 인터넷 연결을 확인하고 다시 시도해주세요.'

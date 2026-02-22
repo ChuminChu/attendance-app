@@ -96,7 +96,7 @@ export async function getSessionsByDate(dateStr) {
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
 
-export async function createSession(sessionId, token, createdBy, openTime = '18:00', lateThreshold = '18:31', sessionType = null) {
+export async function createSession(sessionId, token, createdBy, openTime = '18:00', closeTime = '23:59', sessionType = null) {
   const { date } = parseSessionId(sessionId);
   await db.collection('attendance_sessions').doc(sessionId).set({
     date,
@@ -105,7 +105,7 @@ export async function createSession(sessionId, token, createdBy, openTime = '18:
     createdBy,
     isActive: true,
     openTime,
-    lateThreshold,
+    closeTime,
     createdAt: serverTimestamp()
   });
 }

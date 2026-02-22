@@ -34,12 +34,12 @@
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="text-xs text-gray-500 block mb-1">출석 시작</label>
+            <label class="text-xs text-gray-500 block mb-1">시작시간</label>
             <input type="time" id="manual-open" value="19:00" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
           </div>
           <div>
-            <label class="text-xs text-gray-500 block mb-1">지각 기준</label>
-            <input type="time" id="manual-late" value="19:31" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <label class="text-xs text-gray-500 block mb-1">마감시간</label>
+            <input type="time" id="manual-close" value="21:00" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
           </div>
         </div>
       </div>
@@ -81,13 +81,24 @@
           ${Object.entries(SESSION_TYPES).map(([key, info]) => {
             const isAuto = info.auto;
             const isCorrectDay = isAuto && info.day === todayDow;
-            const disabled = isAuto && !isCorrectDay;
+            const wrongDay = isAuto && !isCorrectDay;
+            // 자동 세션: 해당 요일이지만 마감시간 지났으면 비활성화
+            let pastClose = false;
+            if (isAuto && isCorrectDay && info.closeTime) {
+              const [ch, cm] = info.closeTime.split(':').map(Number);
+              const now = new Date();
+              pastClose = now.getHours() > ch || (now.getHours() === ch && now.getMinutes() >= cm);
+            }
+            const disabled = wrongDay || pastClose;
+            let subText = '';
+            if (wrongDay) subText = (info.day === 6 ? '토요일' : '일요일') + '만';
+            else if (pastClose) subText = `마감됨 (${info.closeTime})`;
             return `
               <button data-type="${key}" class="session-btn px-3 py-3 rounded-xl text-sm font-medium transition-all
                 ${disabled ? 'bg-white/5 text-gray-600 cursor-not-allowed' : 'bg-white/10 text-white hover:bg-white/20'}"
                 ${disabled ? 'disabled' : ''}>
                 ${info.label}
-                ${disabled ? '<span class="block text-xs text-gray-600 mt-0.5">' + (info.day === 6 ? '토요일' : '일요일') + '만</span>' : ''}
+                ${subText ? `<span class="block text-xs text-gray-600 mt-0.5">${subText}</span>` : ''}
               </button>
             `;
           }).join('')}
@@ -137,7 +148,7 @@
       const modal = document.getElementById('manual-modal');
       const modalDate = document.getElementById('manual-date');
       const modalOpen = document.getElementById('manual-open');
-      const modalLate = document.getElementById('manual-late');
+      const modalClose = document.getElementById('manual-close');
       let pendingType = null;
 
       modalDate.value = today;
@@ -159,12 +170,12 @@
       document.getElementById('modal-confirm').addEventListener('click', async () => {
         const dateStr = modalDate.value;
         const openTime = modalOpen.value;
-        const lateTime = modalLate.value;
+        const closeTime = modalClose.value;
 
-        if (!dateStr || !openTime || !lateTime) return;
+        if (!dateStr || !openTime || !closeTime) return;
 
         modal.classList.add('hidden');
-        const result = await createManualSession(user.uid, dateStr, pendingType, openTime, lateTime);
+        const result = await createManualSession(user.uid, dateStr, pendingType, openTime, closeTime);
         if (result.exists) {
           activateSession(result.sessionId, result.session, pendingType);
         }
