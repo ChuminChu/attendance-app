@@ -165,42 +165,40 @@
         reloadData();
       });
 
-      // 선택된 기간의 토요일 날짜들 반환
-      function getSaturdaysInRange(startYear, startMonth, endYear, endMonth) {
-        const saturdays = [];
+      // 선택된 기간의 출석일(토요일+일요일) 날짜들 반환
+      function getAttendanceDaysInRange(startYear, startMonth, endYear, endMonth) {
+        const days = [];
         const start = new Date(startYear, startMonth, 1);
         const end = new Date(endYear, endMonth + 1, 0); // 마지막 날
 
         const current = new Date(start);
-        // 첫 번째 토요일 찾기
-        while (current.getDay() !== 6) {
+        while (current <= end) {
+          const dow = current.getDay();
+          if (dow === 6 || dow === 0) { // 토요일 또는 일요일
+            const y = current.getFullYear();
+            const m = String(current.getMonth() + 1).padStart(2, '0');
+            const d = String(current.getDate()).padStart(2, '0');
+            days.push(`${y}-${m}-${d}`);
+          }
           current.setDate(current.getDate() + 1);
         }
 
-        while (current <= end) {
-          const y = current.getFullYear();
-          const m = String(current.getMonth() + 1).padStart(2, '0');
-          const d = String(current.getDate()).padStart(2, '0');
-          saturdays.push(`${y}-${m}-${d}`);
-          current.setDate(current.getDate() + 7);
-        }
-
-        return saturdays;
+        return days;
       }
 
-      function getSelectedSaturdays() {
+      function getSelectedAttendanceDays() {
         const mode = document.getElementById('period-mode').value;
 
         if (mode === 'month') {
           const val = document.getElementById('month-picker').value; // "2026-02"
           const [y, m] = val.split('-').map(Number);
-          return getSaturdaysInRange(y, m - 1, y, m - 1);
+          return getAttendanceDaysInRange(y, m - 1, y, m - 1);
         } else {
           const startVal = document.getElementById('range-start').value;
           const endVal = document.getElementById('range-end').value;
           const [sy, sm] = startVal.split('-').map(Number);
           const [ey, em] = endVal.split('-').map(Number);
-          return getSaturdaysInRange(sy, sm - 1, ey, em - 1);
+          return getAttendanceDaysInRange(sy, sm - 1, ey, em - 1);
         }
       }
 
@@ -212,7 +210,7 @@
       async function loadData() {
         const gradeFilter = document.getElementById('grade-filter').value;
         const searchText = document.getElementById('search-input').value.trim().toLowerCase();
-        const saturdays = getSelectedSaturdays();
+        const saturdays = getSelectedAttendanceDays();
 
         allStudents = await getAllStudents();
 
