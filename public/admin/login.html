@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>목자님 로그인 - 출석체크</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen flex items-center justify-center">
+  <div class="max-w-sm w-full px-6">
+    <div class="text-center mb-8">
+      <div class="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <svg class="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+        </svg>
+      </div>
+      <h1 class="text-2xl font-bold text-gray-900">목자님 로그인</h1>
+      <p class="text-gray-500 mt-1">목자님 계정으로 로그인해주세요</p>
+    </div>
+
+    <form id="login-form" class="space-y-4">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">이메일</label>
+        <input type="email" id="email" class="input-field" placeholder="admin@example.com" required autocomplete="email">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">비밀번호</label>
+        <input type="password" id="password" class="input-field" placeholder="비밀번호 입력" required autocomplete="current-password">
+      </div>
+      <div id="error-msg" class="text-sm text-red-600 hidden"></div>
+      <button type="submit" class="btn-primary" id="login-btn">로그인</button>
+    </form>
+
+    <div class="text-center mt-6">
+      <a href="/" class="text-sm text-gray-400 hover:text-gray-600">학생 페이지로 돌아가기</a>
+    </div>
+  </div>
+
+  <script type="module">
+    import { db, auth } from '/js/firebase-config.js';
+    import { loginAdmin } from '/js/auth.js';
+    import { showToast } from '/js/ui.js';
+
+    // 이미 로그인 상태면 대시보드로
+    auth.onAuthStateChanged(async (user) => {
+      if (user) {
+        const adminDoc = await db.collection('admins').doc(user.uid).get();
+        if (adminDoc.exists && adminDoc.data().isActive) {
+          window.location.href = '/admin/dashboard.html';
+        }
+      }
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const btn = document.getElementById('login-btn');
+      const errorMsg = document.getElementById('error-msg');
+
+      btn.disabled = true;
+      btn.textContent = '로그인 중...';
+      errorMsg.classList.add('hidden');
+
+      try {
+        await loginAdmin(email, password);
+        window.location.href = '/admin/dashboard.html';
+      } catch (e) {
+        errorMsg.classList.remove('hidden');
+        if (e.code === 'auth/user-not-found' || e.code === 'auth/invalid-credential') {
+          errorMsg.textContent = '이메일 또는 비밀번호가 올바르지 않습니다.';
+        } else if (e.code === 'auth/too-many-requests') {
+          errorMsg.textContent = '너무 많은 시도가 있었습니다. 잠시 후 다시 시도해주세요.';
+        } else if (e.message === '관리자 권한이 없습니다.') {
+          errorMsg.textContent = '목자님 권한이 없는 계정입니다.';
+        } else {
+          errorMsg.textContent = '로그인에 실패했습니다. 다시 시도해주세요.';
+        }
+        btn.disabled = false;
+        btn.textContent = '로그인';
+      }
+    });
+  </script>
+</body>
+</html>

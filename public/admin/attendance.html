@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>출석 관리 - 목자님</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen has-bottom-nav">
+  <div class="max-w-4xl mx-auto px-4 py-6 admin-content">
+    <!-- 헤더 -->
+    <div class="flex items-center justify-between mb-6">
+      <h1 class="text-xl font-bold text-gray-900">출석 관리</h1>
+      <div class="flex items-center gap-2">
+        <input type="date" id="date-picker" class="input-field !w-auto !py-1.5 text-sm">
+      </div>
+    </div>
+
+    <!-- 필터 -->
+    <div class="flex gap-2 mb-4" id="status-tabs">
+      <button class="tab-btn active" data-filter="all">전체</button>
+      <button class="tab-btn" data-filter="present">출석</button>
+      <button class="tab-btn" data-filter="late">지각</button>
+      <button class="tab-btn" data-filter="absent">결석</button>
+    </div>
+
+    <!-- 통계 -->
+    <div class="flex items-center gap-4 mb-4 text-sm text-gray-500">
+      <span>출석 <strong class="text-green-600" id="cnt-present">0</strong></span>
+      <span>지각 <strong class="text-yellow-600" id="cnt-late">0</strong></span>
+      <span>결석 <strong class="text-red-600" id="cnt-absent">0</strong></span>
+    </div>
+
+    <!-- 일괄 처리 -->
+    <div class="mb-4" id="bulk-actions" style="display:none">
+      <button id="bulk-absent-btn" class="text-sm bg-red-50 text-red-600 px-3 py-1.5 rounded-lg hover:bg-red-100">
+        결석 일괄 처리
+      </button>
+    </div>
+
+    <!-- 학생 리스트 -->
+    <div class="card" id="student-list">
+      <div class="flex items-center justify-center py-8">
+        <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { db } from '/js/firebase-config.js';
+    import { requireAdmin } from '/js/auth.js';
+    import { getAllStudents, getRecordsBySession, createAttendanceRecord, getSession, createSession } from '/js/db.js';
+    import { getTodayDateString, formatDate, formatTime, getRecentAttendanceDays } from '/js/utils.js';
+    import { renderAdminNav, showToast, createStatusBadge, showModal, showPromptModal } from '/js/ui.js';
+
+    requireAdmin(async (user, adminData) => {
+      let allStudents = [];
+      let currentRecords = [];
+      let currentFilter = 'all';
+      let currentDate = getTodayDateString();
+
+      const datePicker = document.getElementById('date-picker');
+      datePicker.value = currentDate;
+
+      async function loadData() {
+        const list = document.getElementById('student-list');
+        list.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div></div>';
+
+        try {
+          [allStudents, currentRecords] = await Promise.all([
+            getAllStudents(),
+            getRecordsBySession(currentDate)
+          ]);
+          renderList();
+        } catch (e) {
+          list.innerHTML = '<div class="empty-state"><p>데이터를 불러올 수 없습니다</p></div>';
+        }
+      }
+
+      function renderList() {
+        const list = document.getElementById('student-list');
+        const recordMap = {};
+        currentRecords.forEach(r => { recordMap[r.studentId] = r; });
+
+        let items = allStudents.map(s => {
+          const record = recordMap[s.id];
+          return { student: s, record, status: record ? record.status : 'none' };
+        });
+
+        // 통계
+        const present = items.filter(i => i.status === 'present').length;
+        const late = items.filter(i => i.status === 'late').length;
+        const absent = items.filter(i => i.status === 'none' || i.status === 'absent').length;
+        document.getElementById('cnt-present').textContent = present;
+        document.getElementById('cnt-late').textContent = late;
+        document.getElementById('cnt-absent').textContent = absent;
+
+        // 일괄 처리 버튼 표시
+        const noneCount = items.filter(i => i.status === 'none').length;
+        document.getElementById('bulk-actions').style.display = noneCount > 0 ? 'block' : 'none';
+
+        // 필터
+        if (currentFilter === 'present') items = items.filter(i => i.status === 'present');
+        else if (currentFilter === 'late') items = items.filter(i => i.status === 'late');
+        else if (currentFilter === 'absent') items = items.filter(i => i.status === 'none' || i.status === 'absent');
+
+        if (items.length === 0) {
+          list.innerHTML = '<div class="empty-state"><p>해당하는 학생이 없습니다</p></div>';
+          return;
+        }
+
+        list.innerHTML = items.map(({ student, record, status }) => `
+          <div class="list-item flex-col items-start gap-2">
+            <div class="flex items-center justify-between w-full">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-sm font-bold text-gray-600">
+                  ${student.name.charAt(0)}
+                </div>
+                <div>
+                  <span class="text-sm font-medium text-gray-900">${student.name}</span>
+                  <span class="text-xs text-gray-400 ml-1">${student.grade}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                ${record ? `
+                  ${createStatusBadge(record.status)}
+                  <span class="text-xs text-gray-400">${formatTime(record.markedAt)}</span>
+                ` : `
+                  <span class="text-xs text-gray-400">결석</span>
+                `}
+              </div>
+            </div>
+            <div class="flex gap-1.5 w-full pl-11 flex-nowrap">
+              <button class="text-xs px-2.5 py-1 rounded-lg whitespace-nowrap ${status === 'present' ? 'bg-green-500 text-white' : 'bg-green-50 text-green-700 hover:bg-green-100'}"
+                data-action="mark" data-student="${student.id}" data-name="${student.name}" data-grade="${student.grade}" data-status="present">출석</button>
+              <button class="text-xs px-2.5 py-1 rounded-lg whitespace-nowrap ${status === 'late' ? 'bg-yellow-500 text-white' : 'bg-yellow-50 text-yellow-700 hover:bg-yellow-100'}"
+                data-action="mark" data-student="${student.id}" data-name="${student.name}" data-grade="${student.grade}" data-status="late">지각</button>
+              <button class="text-xs px-2.5 py-1 rounded-lg whitespace-nowrap ${status === 'absent' ? 'bg-red-500 text-white' : 'bg-red-50 text-red-700 hover:bg-red-100'}"
+                data-action="mark" data-student="${student.id}" data-name="${student.name}" data-grade="${student.grade}" data-status="absent">결석</button>
+            </div>
+            ${record && record.reason ? `
+              <div class="pl-11 w-full">
+                <span class="inline-block text-xs text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full">사유: ${record.reason}</span>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+
+      }
+
+      async function ensureSession() {
+        let session = await getSession(currentDate);
+        if (!session) {
+          const token = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
+          await createSession(currentDate, token, user.uid);
+        }
+      }
+
+      // 마킹 이벤트 (이벤트 위임 - 한 번만 등록)
+      document.getElementById('student-list').addEventListener('click', async (e) => {
+        const markBtn = e.target.closest('[data-action="mark"]');
+        if (markBtn) {
+          const studentId = markBtn.dataset.student;
+          const studentName = markBtn.dataset.name;
+          const studentGrade = markBtn.dataset.grade;
+          const status = markBtn.dataset.status;
+
+          async function doMark(reason = '') {
+            try {
+              await ensureSession();
+              await createAttendanceRecord(currentDate, studentId, studentName, studentGrade, status, 'manual', user.uid, reason);
+
+              const newRecord = { id: `${currentDate}_${studentId}`, sessionDate: currentDate, studentId, studentName, studentGrade, status, markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false };
+              currentRecords = currentRecords.filter(r => r.studentId !== studentId);
+              currentRecords.push(newRecord);
+              renderList();
+              showToast(`${studentName} ${status === 'present' ? '출석' : status === 'late' ? '지각' : '결석'} 처리`, 'success');
+            } catch (e) {
+              showToast('처리에 실패했습니다', 'error');
+            }
+          }
+
+          if (status === 'absent') {
+            showPromptModal('결석 처리', `${studentName} 학생을 결석 처리합니다.`, '결석 사유를 입력하세요 (선택)', async (reason) => {
+              await doMark(reason);
+            }, '결석 처리');
+          } else {
+            await doMark();
+          }
+        }
+
+      });
+
+      // 일괄 결석 처리
+      document.getElementById('bulk-absent-btn').addEventListener('click', () => {
+        const recordMap = {};
+        currentRecords.forEach(r => { recordMap[r.studentId] = true; });
+        const unmarked = allStudents.filter(s => !recordMap[s.id]);
+
+        showPromptModal('일괄 결석 처리', `결석 미처리 학생 ${unmarked.length}명을 결석 처리합니다.`, '결석 사유를 입력하세요 (선택)', async (reason) => {
+          await ensureSession();
+
+          const promises = unmarked.map(s =>
+            createAttendanceRecord(currentDate, s.id, s.name, s.grade, 'absent', 'manual', user.uid, reason)
+          );
+          await Promise.all(promises);
+
+          for (const s of unmarked) {
+            currentRecords.push({ id: `${currentDate}_${s.id}`, sessionDate: currentDate, studentId: s.id, studentName: s.name, studentGrade: s.grade, status: 'absent', markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false });
+          }
+          renderList();
+          showToast(`${unmarked.length}명 결석 처리됨`, 'success');
+        }, '결석 처리');
+      });
+
+      // 날짜 변경
+      datePicker.addEventListener('change', () => {
+        currentDate = datePicker.value;
+        loadData();
+      });
+
+      // 필터 탭
+      document.getElementById('status-tabs').addEventListener('click', (e) => {
+        const btn = e.target.closest('.tab-btn');
+        if (!btn) return;
+        document.querySelectorAll('#status-tabs .tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentFilter = btn.dataset.filter;
+        renderList();
+      });
+
+      loadData();
+      renderAdminNav('attendance');
+    });
+  </script>
+</body>
+</html>

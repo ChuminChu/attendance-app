@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>출석 기록 - 출석체크</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen has-bottom-nav">
+  <div class="max-w-lg mx-auto px-4 py-6">
+    <!-- 헤더 -->
+    <h1 class="text-xl font-bold text-gray-900 mb-6">출석 기록</h1>
+
+    <!-- 통계 카드 -->
+    <div class="grid grid-cols-4 gap-2 mb-6" id="stats">
+      <div class="card text-center py-3">
+        <div class="text-lg font-bold text-green-600" id="stat-present">-</div>
+        <div class="text-xs text-gray-500">출석</div>
+      </div>
+      <div class="card text-center py-3">
+        <div class="text-lg font-bold text-yellow-600" id="stat-late">-</div>
+        <div class="text-xs text-gray-500">지각</div>
+      </div>
+      <div class="card text-center py-3">
+        <div class="text-lg font-bold text-red-600" id="stat-absent">-</div>
+        <div class="text-xs text-gray-500">결석</div>
+      </div>
+      <div class="card text-center py-3">
+        <div class="text-lg font-bold text-indigo-600" id="stat-total">-</div>
+        <div class="text-xs text-gray-500">전체</div>
+      </div>
+    </div>
+
+    <!-- 기록 리스트 -->
+    <div class="card" id="record-list">
+      <div class="flex items-center justify-center py-8">
+        <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { db } from '/js/firebase-config.js';
+    import { isRegistered, getStudentId } from '/js/device.js';
+    import { getVisibleRecordsByStudent, updateReason } from '/js/db.js';
+    import { formatDate, formatTime, getStatusLabel, getStatusColor } from '/js/utils.js';
+    import { renderStudentNav, createStatusBadge, showToast } from '/js/ui.js';
+
+    if (!isRegistered()) {
+      window.location.href = '/student/register.html';
+    }
+
+    const studentId = getStudentId();
+
+    async function loadHistory() {
+      const list = document.getElementById('record-list');
+      try {
+        const records = await getVisibleRecordsByStudent(studentId, 52);
+
+        // 통계
+        const stats = { present: 0, late: 0, absent: 0, excused: 0 };
+        records.forEach(r => { if (stats[r.status] !== undefined) stats[r.status]++; });
+        document.getElementById('stat-present').textContent = stats.present;
+        document.getElementById('stat-late').textContent = stats.late;
+        document.getElementById('stat-absent').textContent = stats.absent + stats.excused;
+        document.getElementById('stat-total').textContent = records.length;
+
+        if (records.length === 0) {
+          list.innerHTML = '<div class="empty-state"><p>출석 기록이 없습니다</p></div>';
+          return;
+        }
+
+        list.innerHTML = records.map(r => `
+          <div class="list-item flex-col items-start gap-2">
+            <div class="flex items-center justify-between w-full">
+              <div>
+                <div class="text-sm font-medium text-gray-900">${formatDate(r.sessionDate)}</div>
+                <div class="text-xs text-gray-400 mt-0.5">${formatTime(r.markedAt)} ${r.method === 'manual' ? '(목자님 확인)' : ''}</div>
+              </div>
+              ${createStatusBadge(r.status)}
+            </div>
+            ${(r.status === 'late' || r.status === 'absent') ? `
+              <div class="w-full mt-1">
+                ${r.reason
+                  ? `<p class="text-xs text-gray-500 bg-gray-50 rounded-lg p-2">${r.reason}</p>`
+                  : `<button class="text-xs text-indigo-600 hover:text-indigo-800" onclick="window.writeReason('${r.sessionDate}')">사유 작성하기</button>`
+                }
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      } catch (e) {
+        list.innerHTML = '<div class="empty-state"><p>기록을 불러올 수 없습니다</p></div>';
+      }
+    }
+
+    // 사유 작성
+    window.writeReason = async function(sessionDate) {
+      const reason = prompt('지각/결석 사유를 입력해주세요:');
+      if (reason && reason.trim()) {
+        try {
+          await updateReason(sessionDate, studentId, reason.trim());
+          showToast('사유가 저장되었습니다', 'success');
+          loadHistory();
+        } catch (e) {
+          showToast('저장에 실패했습니다', 'error');
+        }
+      }
+    };
+
+    renderStudentNav('history');
+    loadHistory();
+  </script>
+</body>
+</html>

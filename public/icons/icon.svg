@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#4f46e5"/>
+  <!-- 체크마크 -->
+  <path d="M148 270 l70 70 l146 -146" stroke="white" stroke-width="48" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <!-- 십자가 (우상단) -->
+  <rect x="360" y="80" width="12" height="56" rx="6" fill="rgba(255,255,255,0.5)"/>
+  <rect x="340" y="100" width="52" height="12" rx="6" fill="rgba(255,255,255,0.5)"/>
+</svg>

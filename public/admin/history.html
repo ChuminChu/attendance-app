@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>출석 통계 - 목자님</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen has-bottom-nav">
+  <div class="max-w-4xl mx-auto px-4 py-6 admin-content">
+    <h1 class="text-xl font-bold text-gray-900 mb-6">출석 통계</h1>
+
+    <!-- 필터 -->
+    <div class="card mb-4">
+      <div class="flex flex-wrap gap-3 items-end">
+        <!-- 기간 모드 선택 -->
+        <div>
+          <label class="text-xs text-gray-500 block mb-1">기간</label>
+          <select id="period-mode" class="input-field !w-auto !py-1.5 text-sm">
+            <option value="month" selected>월별</option>
+            <option value="range">기간 지정</option>
+          </select>
+        </div>
+
+        <!-- 월별 선택 -->
+        <div id="month-picker-wrap">
+          <label class="text-xs text-gray-500 block mb-1">월 선택</label>
+          <input type="month" id="month-picker" class="input-field !w-auto !py-1.5 text-sm">
+        </div>
+
+        <!-- 기간 지정 -->
+        <div id="range-picker-wrap" class="hidden flex gap-2 items-end">
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">시작</label>
+            <input type="month" id="range-start" class="input-field !w-auto !py-1.5 text-sm">
+          </div>
+          <span class="text-gray-400 pb-2">~</span>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">끝</label>
+            <input type="month" id="range-end" class="input-field !w-auto !py-1.5 text-sm">
+          </div>
+        </div>
+
+        <!-- 학년 -->
+        <div>
+          <label class="text-xs text-gray-500 block mb-1">학년</label>
+          <select id="grade-filter" class="input-field !w-auto !py-1.5 text-sm">
+            <option value="all">전체</option>
+            <option value="중1">중1</option>
+            <option value="중2">중2</option>
+            <option value="중3">중3</option>
+            <option value="고1">고1</option>
+            <option value="고2">고2</option>
+            <option value="고3">고3</option>
+          </select>
+        </div>
+
+        <!-- 검색 -->
+        <div>
+          <label class="text-xs text-gray-500 block mb-1">학생 검색</label>
+          <input type="text" id="search-input" class="input-field !w-auto !py-1.5 text-sm" placeholder="이름 검색">
+        </div>
+      </div>
+
+      <!-- 월 빠른 선택 버튼 -->
+      <div class="flex gap-1.5 mt-3 overflow-x-auto pb-1" id="month-quick-btns"></div>
+    </div>
+
+    <!-- 전체 통계 요약 -->
+    <div class="grid grid-cols-3 gap-3 mb-6">
+      <div class="card text-center">
+        <div class="text-xl font-bold text-green-600" id="overall-rate">-</div>
+        <div class="text-xs text-gray-500">평균 출석률</div>
+      </div>
+      <div class="card text-center">
+        <div class="text-xl font-bold text-indigo-600" id="overall-students">-</div>
+        <div class="text-xs text-gray-500">총 학생 수</div>
+      </div>
+      <div class="card text-center">
+        <div class="text-xl font-bold text-gray-600" id="overall-sessions">-</div>
+        <div class="text-xs text-gray-500">총 세션 수</div>
+      </div>
+    </div>
+
+    <!-- 학생별 통계 테이블 -->
+    <div class="card overflow-x-auto">
+      <table class="w-full text-sm" id="stats-table">
+        <thead>
+          <tr class="border-b border-gray-200">
+            <th class="text-left py-2 px-2 font-medium text-gray-600 sticky left-0 bg-white">이름</th>
+            <th class="text-center py-2 px-2 font-medium text-gray-600">학년</th>
+            <th class="text-center py-2 px-2 font-medium text-green-600">출석</th>
+            <th class="text-center py-2 px-2 font-medium text-yellow-600">지각</th>
+            <th class="text-center py-2 px-2 font-medium text-red-600">결석</th>
+            <th class="text-center py-2 px-2 font-medium text-indigo-600">출석률</th>
+          </tr>
+        </thead>
+        <tbody id="stats-body">
+          <tr><td colspan="6" class="text-center py-8 text-gray-400">로딩 중...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <script type="module">
+    import { db } from '/js/firebase-config.js';
+    import { requireAdmin } from '/js/auth.js';
+    import { getAllStudents, getRecordsBySession } from '/js/db.js';
+    import { getRecentAttendanceDays, formatDate } from '/js/utils.js';
+    import { renderAdminNav } from '/js/ui.js';
+
+    requireAdmin(async (user, adminData) => {
+      let allStudents = [];
+      let allRecords = {};
+
+      // 현재 날짜 기준 초기값
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth(); // 0-indexed
+
+      // 월 picker 초기값 = 이번 달
+      const monthStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+      document.getElementById('month-picker').value = monthStr;
+      document.getElementById('range-start').value = monthStr;
+      document.getElementById('range-end').value = monthStr;
+
+      // 월 빠른선택 버튼 생성 (올해 1월~12월)
+      const quickBtns = document.getElementById('month-quick-btns');
+      for (let m = 0; m < 12; m++) {
+        const val = `${currentYear}-${String(m + 1).padStart(2, '0')}`;
+        const btn = document.createElement('button');
+        btn.className = `tab-btn whitespace-nowrap ${m === currentMonth ? 'active' : ''}`;
+        btn.textContent = `${m + 1}월`;
+        btn.dataset.month = val;
+        btn.addEventListener('click', () => {
+          document.getElementById('month-picker').value = val;
+          document.getElementById('period-mode').value = 'month';
+          togglePeriodMode();
+          quickBtns.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          reloadData();
+        });
+        quickBtns.appendChild(btn);
+      }
+
+      // 기간 모드 토글
+      function togglePeriodMode() {
+        const mode = document.getElementById('period-mode').value;
+        document.getElementById('month-picker-wrap').classList.toggle('hidden', mode !== 'month');
+        document.getElementById('range-picker-wrap').classList.toggle('hidden', mode !== 'range');
+      }
+
+      document.getElementById('period-mode').addEventListener('change', () => {
+        togglePeriodMode();
+        reloadData();
+      });
+
+      // 선택된 기간의 토요일 날짜들 반환
+      function getSaturdaysInRange(startYear, startMonth, endYear, endMonth) {
+        const saturdays = [];
+        const start = new Date(startYear, startMonth, 1);
+        const end = new Date(endYear, endMonth + 1, 0); // 마지막 날
+
+        const current = new Date(start);
+        // 첫 번째 토요일 찾기
+        while (current.getDay() !== 6) {
+          current.setDate(current.getDate() + 1);
+        }
+
+        while (current <= end) {
+          const y = current.getFullYear();
+          const m = String(current.getMonth() + 1).padStart(2, '0');
+          const d = String(current.getDate()).padStart(2, '0');
+          saturdays.push(`${y}-${m}-${d}`);
+          current.setDate(current.getDate() + 7);
+        }
+
+        return saturdays;
+      }
+
+      function getSelectedSaturdays() {
+        const mode = document.getElementById('period-mode').value;
+
+        if (mode === 'month') {
+          const val = document.getElementById('month-picker').value; // "2026-02"
+          const [y, m] = val.split('-').map(Number);
+          return getSaturdaysInRange(y, m - 1, y, m - 1);
+        } else {
+          const startVal = document.getElementById('range-start').value;
+          const endVal = document.getElementById('range-end').value;
+          const [sy, sm] = startVal.split('-').map(Number);
+          const [ey, em] = endVal.split('-').map(Number);
+          return getSaturdaysInRange(sy, sm - 1, ey, em - 1);
+        }
+      }
+
+      async function reloadData() {
+        allRecords = {};
+        await loadData();
+      }
+
+      async function loadData() {
+        const gradeFilter = document.getElementById('grade-filter').value;
+        const searchText = document.getElementById('search-input').value.trim().toLowerCase();
+        const saturdays = getSelectedSaturdays();
+
+        allStudents = await getAllStudents();
+
+        // 학년 필터
+        let students = gradeFilter === 'all' ? allStudents : allStudents.filter(s => s.grade === gradeFilter);
+        // 이름 검색
+        if (searchText) {
+          students = students.filter(s => s.name.toLowerCase().includes(searchText));
+        }
+
+        // 출석 데이터 로드 (병렬 + 캐시 활용)
+        const missing = saturdays.filter(sat => !allRecords[sat]);
+        if (missing.length > 0) {
+          const results = await Promise.all(missing.map(sat => getRecordsBySession(sat)));
+          missing.forEach((sat, i) => { allRecords[sat] = results[i]; });
+        }
+
+        renderStats(students, saturdays);
+
+      }
+
+      function renderStats(students, saturdays) {
+        const tbody = document.getElementById('stats-body');
+        let totalPresent = 0, totalLate = 0, totalAbsent = 0;
+
+        const sessionDates = saturdays.filter(sat => (allRecords[sat] || []).length > 0);
+
+        document.getElementById('overall-students').textContent = students.length;
+        document.getElementById('overall-sessions').textContent = sessionDates.length;
+
+        if (students.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-400">학생이 없습니다</td></tr>';
+          document.getElementById('overall-rate').textContent = '-';
+          return;
+        }
+
+        if (sessionDates.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-gray-400">해당 기간에 출석 데이터가 없습니다</td></tr>';
+          document.getElementById('overall-rate').textContent = '-';
+          return;
+        }
+
+        const rows = students.map(s => {
+          let present = 0, late = 0, absent = 0;
+
+          sessionDates.forEach(sat => {
+            const records = allRecords[sat] || [];
+            const record = records.find(r => r.studentId === s.id);
+            if (record) {
+              if (record.status === 'present') present++;
+              else if (record.status === 'late') late++;
+              else absent++;
+            } else {
+              absent++;
+            }
+          });
+
+          const total = present + late + absent;
+          const rate = total > 0 ? Math.round(((present + late) / total) * 100) : 0;
+          totalPresent += present;
+          totalLate += late;
+          totalAbsent += absent;
+
+          const rateColor = rate >= 80 ? 'text-green-600' : rate >= 50 ? 'text-yellow-600' : 'text-red-600';
+
+          return `
+            <tr class="border-b border-gray-100 hover:bg-gray-50">
+              <td class="py-2.5 px-2 font-medium text-gray-900 sticky left-0 bg-white">${s.name}</td>
+              <td class="py-2.5 px-2 text-center text-gray-500">${s.grade}</td>
+              <td class="py-2.5 px-2 text-center text-green-600">${present}</td>
+              <td class="py-2.5 px-2 text-center text-yellow-600">${late}</td>
+              <td class="py-2.5 px-2 text-center text-red-600">${absent}</td>
+              <td class="py-2.5 px-2 text-center font-bold ${rateColor}">${rate}%</td>
+            </tr>
+          `;
+        });
+
+        tbody.innerHTML = rows.join('');
+
+        const overallTotal = totalPresent + totalLate + totalAbsent;
+        const overallRate = overallTotal > 0 ? Math.round(((totalPresent + totalLate) / overallTotal) * 100) : 0;
+        document.getElementById('overall-rate').textContent = `${overallRate}%`;
+      }
+
+      // 필터 이벤트
+      document.getElementById('grade-filter').addEventListener('change', loadData);
+      document.getElementById('month-picker').addEventListener('change', () => {
+        // 빠른선택 버튼 active 업데이트
+        const val = document.getElementById('month-picker').value;
+        quickBtns.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.toggle('active', b.dataset.month === val);
+        });
+        reloadData();
+      });
+      document.getElementById('range-start').addEventListener('change', reloadData);
+      document.getElementById('range-end').addEventListener('change', reloadData);
+
+      let searchTimeout;
+      document.getElementById('search-input').addEventListener('input', () => {
+        clearTimeout(searchTimeout);
+        searchTimeout = setTimeout(loadData, 300);
+      });
+
+      loadData();
+      renderAdminNav('history');
+    });
+  </script>
+</body>
+</html>

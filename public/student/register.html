@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>기기 등록 - 출석체크</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-lg mx-auto px-4 py-8">
+    <!-- 헤더 -->
+    <div class="text-center mb-8">
+      <div class="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+        <svg class="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"/>
+        </svg>
+      </div>
+      <h1 class="text-2xl font-bold text-gray-900">출석체크 등록</h1>
+      <p class="text-gray-500 mt-2">본인 이름을 선택해주세요</p>
+    </div>
+
+    <!-- 학년 필터 -->
+    <div class="flex gap-2 overflow-x-auto pb-2 mb-4 scrollbar-hide" id="grade-tabs">
+      <button class="tab-btn active" data-grade="all">전체</button>
+      <button class="tab-btn" data-grade="중1">중1</button>
+      <button class="tab-btn" data-grade="중2">중2</button>
+      <button class="tab-btn" data-grade="중3">중3</button>
+      <button class="tab-btn" data-grade="고1">고1</button>
+      <button class="tab-btn" data-grade="고2">고2</button>
+      <button class="tab-btn" data-grade="고3">고3</button>
+    </div>
+
+    <!-- 학생 리스트 -->
+    <div class="card" id="student-list">
+      <div class="flex items-center justify-center py-12">
+        <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+        <span class="ml-3 text-gray-500">학생 목록을 불러오는 중...</span>
+      </div>
+    </div>
+
+    <!-- 관리자 링크 -->
+    <div class="text-center mt-8">
+      <a href="/admin/login.html" class="text-sm text-gray-400 hover:text-gray-600">목자님 로그인</a>
+    </div>
+  </div>
+
+  <script type="module">
+    import { db } from '/js/firebase-config.js';
+    import { getAllStudents } from '/js/db.js';
+    import { generateAndSaveUUID, saveStudentInfo, isRegistered } from '/js/device.js';
+    import { showModal, showToast, showAlert } from '/js/ui.js';
+
+    // 이미 등록된 경우 홈으로
+    if (isRegistered()) {
+      window.location.href = '/student/home.html';
+    }
+
+    let allStudents = [];
+    let currentGrade = 'all';
+
+    async function loadStudents() {
+      try {
+        allStudents = await getAllStudents();
+        renderStudents();
+      } catch (e) {
+        document.getElementById('student-list').innerHTML = `
+          <div class="empty-state">
+            <p>학생 목록을 불러올 수 없습니다.</p>
+            <p class="text-sm mt-1">인터넷 연결을 확인해주세요.</p>
+          </div>
+        `;
+      }
+    }
+
+    function renderStudents() {
+      const list = document.getElementById('student-list');
+      const filtered = currentGrade === 'all'
+        ? allStudents
+        : allStudents.filter(s => s.grade === currentGrade);
+
+      if (filtered.length === 0) {
+        list.innerHTML = '<div class="empty-state"><p>등록된 학생이 없습니다.</p></div>';
+        return;
+      }
+
+      list.innerHTML = filtered.map(s => `
+        <div class="list-item cursor-pointer hover:bg-gray-50 rounded-lg" data-id="${s.id}" data-name="${s.name}" data-grade="${s.grade}" data-uuid="${s.deviceUUID || ''}">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm">
+              ${s.name.charAt(0)}
+            </div>
+            <div>
+              <div class="font-medium text-gray-900">${s.name}</div>
+              <div class="text-sm text-gray-500">${s.grade}</div>
+            </div>
+          </div>
+          ${s.deviceUUID ? '<span class="text-xs text-gray-400">등록됨</span>' : '<span class="text-xs text-indigo-600">선택</span>'}
+        </div>
+      `).join('');
+
+      // 클릭 이벤트
+      list.querySelectorAll('.list-item').forEach(item => {
+        item.addEventListener('click', () => {
+          const id = item.dataset.id;
+          const name = item.dataset.name;
+          const grade = item.dataset.grade;
+          const existingUUID = item.dataset.uuid;
+
+          if (existingUUID) {
+            showAlert('이미 등록됨', `${name}님은 이미 다른 기기에서 등록되어 있습니다. 목자님에게 기기 초기화를 요청해주세요.`);
+            return;
+          }
+
+          showModal(
+            '기기 등록',
+            `<strong>${name}</strong> (${grade})님이 맞으신가요?<br><br><span class="text-sm text-gray-500">이 기기가 ${name}님의 기기로 등록됩니다.</span>`,
+            () => registerDevice(id, name, grade),
+            '등록하기'
+          );
+        });
+      });
+    }
+
+    async function registerDevice(studentId, name, grade) {
+      try {
+        const uuid = generateAndSaveUUID();
+        saveStudentInfo(studentId, name, grade);
+
+        // Firestore에 기기 UUID 저장
+        await db.collection('students').doc(studentId).update({
+          deviceUUID: uuid,
+          registeredAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        showToast('등록 완료!', 'success');
+        setTimeout(() => {
+          window.location.href = '/student/home.html';
+        }, 1000);
+      } catch (e) {
+        showToast('등록에 실패했습니다. 다시 시도해주세요.', 'error');
+      }
+    }
+
+    // 탭 이벤트
+    document.getElementById('grade-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('.tab-btn');
+      if (!btn) return;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentGrade = btn.dataset.grade;
+      renderStudents();
+    });
+
+    loadStudents();
+  </script>
+</body>
+</html>

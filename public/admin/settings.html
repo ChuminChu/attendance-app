@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <title>설정 - 목자님</title>
+  <link rel="stylesheet" href="/css/tailwind.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+</head>
+<body class="bg-gray-50 min-h-screen has-bottom-nav">
+  <div class="max-w-4xl mx-auto px-4 py-6 admin-content">
+    <h1 class="text-xl font-bold text-gray-900 mb-6">설정</h1>
+
+    <!-- 관리자 관리 -->
+    <div class="card mb-4">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-bold text-gray-900">목자님 관리</h2>
+        <button id="add-admin-btn" class="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          목자님 추가
+        </button>
+      </div>
+
+      <div id="admin-list">
+        <div class="flex items-center justify-center py-8">
+          <div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 앱 설정 -->
+    <div class="card">
+      <h2 class="font-bold text-gray-900 mb-4">앱 설정</h2>
+      <form id="config-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">교회/부서 이름</label>
+          <input type="text" id="cfg-church-name" class="input-field" placeholder="OO교회 청소년부">
+        </div>
+        <div class="pt-2">
+          <p class="text-sm font-medium text-gray-700 mb-2">토요일</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">출석 시작</label>
+              <input type="time" id="cfg-sat-open" class="input-field" value="18:00">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">지각 기준</label>
+              <input type="time" id="cfg-sat-late" class="input-field" value="18:31">
+            </div>
+          </div>
+        </div>
+        <div class="pt-2">
+          <p class="text-sm font-medium text-gray-700 mb-2">일요일</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">출석 시작</label>
+              <input type="time" id="cfg-sun-open" class="input-field" value="09:00">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">지각 기준</label>
+              <input type="time" id="cfg-sun-late" class="input-field" value="09:05">
+            </div>
+          </div>
+        </div>
+        <button type="submit" class="btn-primary">설정 저장</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 목자님 추가 모달 -->
+  <div id="add-modal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 hidden">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <h3 class="text-lg font-bold text-gray-900 mb-4">목자님 추가</h3>
+      <form id="add-admin-form" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">이름</label>
+          <input type="text" id="admin-name" class="input-field" placeholder="김선생" required>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">이메일 (로그인용)</label>
+          <input type="email" id="admin-email" class="input-field" placeholder="teacher@example.com" required>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">비밀번호</label>
+          <input type="password" id="admin-password" class="input-field" placeholder="6자리 이상" minlength="6" required>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">권한</label>
+          <select id="admin-role" class="input-field">
+            <option value="teacher">목자님</option>
+            <option value="superadmin">총목자님</option>
+          </select>
+        </div>
+        <div id="add-error" class="text-sm text-red-600 hidden"></div>
+        <div class="flex gap-3 pt-2">
+          <button type="button" id="add-cancel" class="flex-1 btn-secondary">취소</button>
+          <button type="submit" id="add-submit" class="flex-1 btn-primary">추가</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { db, auth, firebase } from '/js/firebase-config.js';
+    import { requireAdmin, logoutAdmin } from '/js/auth.js';
+    import { getAppConfig, updateAppConfig } from '/js/db.js';
+    import { renderAdminNav, showToast, showModal } from '/js/ui.js';
+
+    requireAdmin(async (user, adminData) => {
+      // superadmin만 접근 가능
+      if (adminData.role !== 'superadmin') {
+        document.querySelector('.admin-content').innerHTML = `
+          <div class="card text-center py-12">
+            <p class="text-gray-600 text-lg mb-2">접근 권한이 없습니다</p>
+            <p class="text-gray-400 text-sm">총목자님만 설정을 변경할 수 있습니다</p>
+            <a href="/admin/dashboard.html" class="inline-block mt-4 btn-primary !w-auto px-8">대시보드로</a>
+          </div>
+        `;
+        renderAdminNav('settings');
+        return;
+      }
+
+      // ===== 관리자 목록 =====
+      async function loadAdmins() {
+        const snap = await db.collection('admins').get();
+        const admins = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const list = document.getElementById('admin-list');
+
+        if (admins.length === 0) {
+          list.innerHTML = '<p class="text-center text-gray-400 py-4">등록된 목자님이 없습니다</p>';
+          return;
+        }
+
+        list.innerHTML = admins.map(a => `
+          <div class="list-item">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full ${a.isActive ? 'bg-indigo-100' : 'bg-gray-100'} flex items-center justify-center text-sm font-bold ${a.isActive ? 'text-indigo-700' : 'text-gray-400'}">
+                ${(a.displayName || '?').charAt(0)}
+              </div>
+              <div>
+                <div class="font-medium text-gray-900">
+                  ${a.displayName || '이름 없음'}
+                  ${a.role === 'superadmin' ? '<span class="text-xs bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full ml-1">총목자님</span>' : ''}
+                  ${!a.isActive ? '<span class="text-xs bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full ml-1">비활성</span>' : ''}
+                </div>
+                <div class="text-xs text-gray-500">${a.email || ''}</div>
+              </div>
+            </div>
+            ${a.id !== user.uid ? `
+              <div class="flex items-center gap-1">
+                <button class="p-2 text-gray-400 hover:text-yellow-600" title="${a.isActive ? '비활성화' : '활성화'}"
+                  data-action="toggle" data-id="${a.id}" data-active="${a.isActive}" data-name="${a.displayName || ''}">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${a.isActive
+                      ? 'M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636'
+                      : 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'}"/>
+                  </svg>
+                </button>
+                <button class="p-2 text-gray-400 hover:text-red-500" title="삭제"
+                  data-action="delete" data-id="${a.id}" data-name="${a.displayName || ''}">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                  </svg>
+                </button>
+              </div>
+            ` : '<span class="text-xs text-gray-400">나</span>'}
+          </div>
+        `).join('');
+
+        // 이벤트
+        list.querySelectorAll('[data-action="toggle"]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.id;
+            const isActive = btn.dataset.active === 'true';
+            const name = btn.dataset.name;
+            showModal(
+              isActive ? '목자님 비활성화' : '목자님 활성화',
+              `<strong>${name}</strong>을(를) ${isActive ? '비활성화' : '활성화'}하시겠습니까?`,
+              async () => {
+                await db.collection('admins').doc(id).update({ isActive: !isActive });
+                showToast(`${name} ${isActive ? '비활성화' : '활성화'}됨`, 'success');
+                loadAdmins();
+              }
+            );
+          });
+        });
+
+        list.querySelectorAll('[data-action="delete"]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.id;
+            const name = btn.dataset.name;
+            showModal(
+              '목자님 삭제',
+              `<strong>${name}</strong>을(를) 완전히 삭제하시겠습니까?<br><span class="text-sm text-gray-500">Firestore 문서만 삭제됩니다. Firebase Auth 계정은 콘솔에서 별도 삭제하세요.</span>`,
+              async () => {
+                await db.collection('admins').doc(id).delete();
+                showToast(`${name} 삭제됨`, 'success');
+                loadAdmins();
+              }
+            );
+          });
+        });
+      }
+
+      // ===== 목자님 추가 =====
+      const addModal = document.getElementById('add-modal');
+      const addError = document.getElementById('add-error');
+
+      document.getElementById('add-admin-btn').addEventListener('click', () => {
+        addModal.classList.remove('hidden');
+        addError.classList.add('hidden');
+        document.getElementById('add-admin-form').reset();
+      });
+
+      document.getElementById('add-cancel').addEventListener('click', () => {
+        addModal.classList.add('hidden');
+      });
+
+      addModal.addEventListener('click', (e) => {
+        if (e.target === addModal) addModal.classList.add('hidden');
+      });
+
+      document.getElementById('add-admin-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = document.getElementById('admin-name').value.trim();
+        const email = document.getElementById('admin-email').value.trim();
+        const password = document.getElementById('admin-password').value;
+        const role = document.getElementById('admin-role').value;
+        const submitBtn = document.getElementById('add-submit');
+
+        addError.classList.add('hidden');
+        submitBtn.disabled = true;
+        submitBtn.textContent = '추가 중...';
+
+        try {
+          // 현재 로그인 유지하면서 새 계정 생성 (보조 앱 사용)
+          const secondaryApp = firebase.initializeApp(firebase.app().options, 'secondary');
+          const secondaryAuth = secondaryApp.auth();
+
+          const cred = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+          const newUid = cred.user.uid;
+
+          await secondaryAuth.signOut();
+          await secondaryApp.delete();
+
+          // Firestore에 관리자 문서 생성
+          await db.collection('admins').doc(newUid).set({
+            email,
+            displayName: name,
+            role,
+            isActive: true,
+            createdAt: new Date()
+          });
+
+          showToast(`${name} 목자님이 추가되었습니다`, 'success');
+          addModal.classList.add('hidden');
+          loadAdmins();
+        } catch (err) {
+          addError.classList.remove('hidden');
+          if (err.code === 'auth/email-already-in-use') {
+            addError.textContent = '이미 사용 중인 이메일입니다.';
+          } else if (err.code === 'auth/weak-password') {
+            addError.textContent = '비밀번호는 6자리 이상이어야 합니다.';
+          } else if (err.code === 'auth/invalid-email') {
+            addError.textContent = '올바른 이메일 형식이 아닙니다.';
+          } else {
+            addError.textContent = '추가에 실패했습니다: ' + err.message;
+          }
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '추가';
+        }
+      });
+
+      // ===== 앱 설정 =====
+      const config = await getAppConfig();
+      document.getElementById('cfg-church-name').value = config.churchName || '';
+      document.getElementById('cfg-sat-open').value = config.satOpenTime || config.openTime || '18:00';
+      document.getElementById('cfg-sat-late').value = config.satLateThreshold || config.lateThreshold || '18:31';
+      document.getElementById('cfg-sun-open').value = config.sunOpenTime || '09:00';
+      document.getElementById('cfg-sun-late').value = config.sunLateThreshold || '09:05';
+
+      document.getElementById('config-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await updateAppConfig({
+            churchName: document.getElementById('cfg-church-name').value.trim(),
+            satOpenTime: document.getElementById('cfg-sat-open').value,
+            satLateThreshold: document.getElementById('cfg-sat-late').value,
+            sunOpenTime: document.getElementById('cfg-sun-open').value,
+            sunLateThreshold: document.getElementById('cfg-sun-late').value,
+            // 하위 호환
+            openTime: document.getElementById('cfg-sat-open').value,
+            lateThreshold: document.getElementById('cfg-sat-late').value
+          });
+          showToast('설정이 저장되었습니다', 'success');
+        } catch (err) {
+          showToast('저장에 실패했습니다', 'error');
+        }
+      });
+
+      loadAdmins();
+      renderAdminNav('settings');
+    });
+  </script>
+</body>
+</html>
