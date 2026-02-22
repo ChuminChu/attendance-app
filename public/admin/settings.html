@@ -45,28 +45,28 @@
           <input type="text" id="cfg-church-name" class="input-field" placeholder="OO교회 청소년부">
         </div>
         <div class="pt-2">
-          <p class="text-sm font-medium text-gray-700 mb-2">토요일</p>
+          <p class="text-sm font-medium text-gray-700 mb-2">찬양팀 연습 (토요일)</p>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs text-gray-500 mb-1">출석 시작</label>
-              <input type="time" id="cfg-sat-open" class="input-field" value="18:00">
+              <input type="time" id="cfg-sat-open" class="input-field" value="08:00">
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">지각 기준</label>
-              <input type="time" id="cfg-sat-late" class="input-field" value="18:31">
+              <label class="block text-xs text-gray-500 mb-1">마감시간</label>
+              <input type="time" id="cfg-sat-close" class="input-field" value="09:00">
             </div>
           </div>
         </div>
         <div class="pt-2">
-          <p class="text-sm font-medium text-gray-700 mb-2">일요일</p>
+          <p class="text-sm font-medium text-gray-700 mb-2">주일 아침 기도 (일요일)</p>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs text-gray-500 mb-1">출석 시작</label>
               <input type="time" id="cfg-sun-open" class="input-field" value="09:00">
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">지각 기준</label>
-              <input type="time" id="cfg-sun-late" class="input-field" value="09:05">
+              <label class="block text-xs text-gray-500 mb-1">마감시간</label>
+              <input type="time" id="cfg-sun-close" class="input-field" value="10:30">
             </div>
           </div>
         </div>
@@ -283,10 +283,10 @@
       // ===== 앱 설정 =====
       const config = await getAppConfig();
       document.getElementById('cfg-church-name').value = config.churchName || '';
-      document.getElementById('cfg-sat-open').value = config.satOpenTime || config.openTime || '18:00';
-      document.getElementById('cfg-sat-late').value = config.satLateThreshold || config.lateThreshold || '18:31';
+      document.getElementById('cfg-sat-open').value = config.satOpenTime || '08:00';
+      document.getElementById('cfg-sat-close').value = config.satCloseTime || '09:00';
       document.getElementById('cfg-sun-open').value = config.sunOpenTime || '09:00';
-      document.getElementById('cfg-sun-late').value = config.sunLateThreshold || '09:05';
+      document.getElementById('cfg-sun-close').value = config.sunCloseTime || '10:30';
 
       document.getElementById('config-form').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -294,12 +294,9 @@
           await updateAppConfig({
             churchName: document.getElementById('cfg-church-name').value.trim(),
             satOpenTime: document.getElementById('cfg-sat-open').value,
-            satLateThreshold: document.getElementById('cfg-sat-late').value,
+            satCloseTime: document.getElementById('cfg-sat-close').value,
             sunOpenTime: document.getElementById('cfg-sun-open').value,
-            sunLateThreshold: document.getElementById('cfg-sun-late').value,
-            // 하위 호환
-            openTime: document.getElementById('cfg-sat-open').value,
-            lateThreshold: document.getElementById('cfg-sat-late').value
+            sunCloseTime: document.getElementById('cfg-sun-close').value
           });
           showToast('설정이 저장되었습니다', 'success');
         } catch (err) {

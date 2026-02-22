@@ -53,7 +53,7 @@
   <script type="module">
     import { db } from '/js/firebase-config.js';
     import { requireAdmin } from '/js/auth.js';
-    import { onSessionRecordsById, getAllStudents } from '/js/db.js';
+    import { onSessionRecordsById, getAllStudents, getAppConfig } from '/js/db.js';
     import { getOrCreateAutoSession, createManualSession } from '/js/session.js';
     import { SESSION_TYPES } from '/js/session-types.js';
     import { formatDate, getTodayDateString, getKSTNow } from '/js/utils.js';
@@ -62,7 +62,7 @@
       const content = document.getElementById('main-content');
       const today = getTodayDateString();
       const todayDow = getKSTNow().getDay();
-      const students = await getAllStudents();
+      const [students, appConfig] = await Promise.all([getAllStudents(), getAppConfig()]);
 
       let currentUnsubscribe = null;
       let currentSessionType = null;
@@ -84,15 +84,17 @@
             const wrongDay = isAuto && !isCorrectDay;
             // 자동 세션: 해당 요일이지만 마감시간 지났으면 비활성화
             let pastClose = false;
-            if (isAuto && isCorrectDay && info.closeTime) {
-              const [ch, cm] = info.closeTime.split(':').map(Number);
+            let closeTime = '';
+            if (isAuto && isCorrectDay) {
+              closeTime = appConfig[info.configCloseKey] || info.defaultClose;
+              const [ch, cm] = closeTime.split(':').map(Number);
               const now = new Date();
               pastClose = now.getHours() > ch || (now.getHours() === ch && now.getMinutes() >= cm);
             }
             const disabled = wrongDay || pastClose;
             let subText = '';
             if (wrongDay) subText = (info.day === 6 ? '토요일' : '일요일') + '만';
-            else if (pastClose) subText = `마감됨 (${info.closeTime})`;
+            else if (pastClose) subText = `마감됨 (${closeTime})`;
             return `
               <button data-type="${key}" class="session-btn px-3 py-3 rounded-xl text-sm font-medium transition-all
                 ${disabled ? 'bg-white/5 text-gray-600 cursor-not-allowed' : 'bg-white/10 text-white hover:bg-white/20'}"

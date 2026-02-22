@@ -1,4 +1,4 @@
-import { getSession, createSession, getSessionsByDate } from './db.js';
+import { getSession, createSession, getSessionsByDate, getAppConfig } from './db.js';
 import { getTodayDateString, isAttendanceDay, getKSTNow } from './utils.js';
 import { getSessionId, SESSION_TYPES } from './session-types.js';
 
@@ -29,8 +29,9 @@ export async function getOrCreateAutoSession(sessionType, adminUid = null) {
   if (adminUid) {
     const token = generateToken();
     const info = SESSION_TYPES[sessionType];
-    const openTime = info.openTime;
-    const closeTime = info.closeTime;
+    const config = await getAppConfig();
+    const openTime = config[info.configOpenKey] || info.defaultOpen;
+    const closeTime = config[info.configCloseKey] || info.defaultClose;
 
     await createSession(sessionId, token, adminUid, openTime, closeTime, sessionType);
     const newSession = await getSession(sessionId);
