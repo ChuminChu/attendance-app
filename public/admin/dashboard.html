@@ -122,8 +122,8 @@
     import { db, auth } from '/js/firebase-config.js';
     import { requireAdmin, logoutAdmin } from '/js/auth.js';
     import { getAllStudents, onSessionRecords } from '/js/db.js';
-    import { getOrCreateTodaySession } from '/js/session.js';
-    import { getTodayDateString, formatDate, formatTime, isAttendanceDay } from '/js/utils.js';
+    import { getTodaySessions } from '/js/session.js';
+    import { getTodayDateString, formatDate, formatTime } from '/js/utils.js';
     import { renderAdminNav, showToast, createStatusBadge } from '/js/ui.js';
 
     requireAdmin(async (user, adminData) => {
@@ -136,27 +136,19 @@
         window.location.href = '/admin/login.html';
       });
 
-      if (!isAttendanceDay()) {
-        const students = await getAllStudents();
-        document.getElementById('stat-total').textContent = students.length;
-        document.getElementById('stat-present').textContent = '-';
-        document.getElementById('stat-late').textContent = '-';
-        document.getElementById('stat-absent').textContent = '-';
-        document.getElementById('rate-label').textContent = '출석일이 아닙니다';
-        document.getElementById('live-feed').innerHTML = '<p class="text-center text-gray-400 py-4 text-sm">오늘은 출석일이 아닙니다</p>';
-        renderAdminNav('dashboard');
-        return;
-      }
-
-      // 학생 수 + 세션을 병렬로 로드
-      const [students, sessionResult] = await Promise.all([
+      // 학생 수 + 오늘 세션 병렬 로드
+      const [students, todaySessions] = await Promise.all([
         getAllStudents(),
-        getOrCreateTodaySession(user.uid)
+        getTodaySessions()
       ]);
       document.getElementById('stat-total').textContent = students.length;
 
-      if (!sessionResult.exists) {
-        document.getElementById('live-feed').innerHTML = '<p class="text-center text-gray-400 py-4 text-sm">세션을 생성할 수 없습니다</p>';
+      if (todaySessions.length === 0) {
+        document.getElementById('stat-present').textContent = '-';
+        document.getElementById('stat-late').textContent = '-';
+        document.getElementById('stat-absent').textContent = '-';
+        document.getElementById('rate-label').textContent = '오늘 세션 없음';
+        document.getElementById('live-feed').innerHTML = '<p class="text-center text-gray-400 py-4 text-sm">오늘은 생성된 세션이 없습니다. QR 표시에서 세션을 생성해주세요.</p>';
         renderAdminNav('dashboard');
         return;
       }

@@ -110,12 +110,12 @@
 
         // 출석 시간 확인
         if (!isAttendanceOpen(validation.session.openTime)) {
-          showResult('error', '아직 출석 시간이 아닙니다', `${getTodayAttendanceConfig().openTime}부터 출석할 수 있습니다`);
+          showResult('error', '아직 출석 시간이 아닙니다', `${validation.session.openTime}부터 출석할 수 있습니다`);
           return;
         }
 
         // 출석/지각 판단
-        const status = getAttendanceStatus(validation.session.lateThreshold);
+        const status = getAttendanceStatus(validation.session.lateThreshold, validation.session.openTime);
 
         // 출석 기록 생성
         await withTimeout(createAttendanceRecord(

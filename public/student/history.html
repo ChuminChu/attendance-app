@@ -52,6 +52,7 @@
     import { db } from '/js/firebase-config.js';
     import { isRegistered, getStudentId } from '/js/device.js';
     import { getVisibleRecordsByStudent, updateReason } from '/js/db.js';
+    import { getSessionTypeLabel } from '/js/session-types.js';
     import { formatDate, formatTime, getStatusLabel, getStatusColor } from '/js/utils.js';
     import { renderStudentNav, createStatusBadge, showToast } from '/js/ui.js';
 
@@ -83,7 +84,7 @@
           <div class="list-item flex-col items-start gap-2">
             <div class="flex items-center justify-between w-full">
               <div>
-                <div class="text-sm font-medium text-gray-900">${formatDate(r.sessionDate)}</div>
+                <div class="text-sm font-medium text-gray-900">${formatDate(r.sessionDate)}${r.sessionType ? ` <span class="text-xs text-gray-400">${getSessionTypeLabel(r.sessionType)}</span>` : ''}</div>
                 <div class="text-xs text-gray-400 mt-0.5">${formatTime(r.markedAt)} ${r.method === 'manual' ? '(목자님 확인)' : ''}</div>
               </div>
               ${createStatusBadge(r.status)}
@@ -92,7 +93,7 @@
               <div class="w-full mt-1">
                 ${r.reason
                   ? `<p class="text-xs text-gray-500 bg-gray-50 rounded-lg p-2">${r.reason}</p>`
-                  : `<button class="text-xs text-indigo-600 hover:text-indigo-800" onclick="window.writeReason('${r.sessionDate}')">사유 작성하기</button>`
+                  : `<button class="text-xs text-indigo-600 hover:text-indigo-800" onclick="window.writeReason('${r.sessionId || r.sessionDate}')">사유 작성하기</button>`
                 }
               </div>
             ` : ''}
@@ -104,11 +105,11 @@
     }
 
     // 사유 작성
-    window.writeReason = async function(sessionDate) {
+    window.writeReason = async function(sessionId) {
       const reason = prompt('지각/결석 사유를 입력해주세요:');
       if (reason && reason.trim()) {
         try {
-          await updateReason(sessionDate, studentId, reason.trim());
+          await updateReason(sessionId, studentId, reason.trim());
           showToast('사유가 저장되었습니다', 'success');
           loadHistory();
         } catch (e) {

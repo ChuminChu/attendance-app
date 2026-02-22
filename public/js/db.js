@@ -1,4 +1,5 @@
 import { db, firebase } from './firebase-config.js';
+import { parseSessionId } from './session-types.js';
 
 const serverTimestamp = firebase.firestore.FieldValue.serverTimestamp;
 
@@ -82,15 +83,24 @@ export async function resetDevice(studentId) {
 
 // ==================== Sessions ====================
 
-export async function getSession(dateStr) {
-  const doc = await db.collection('attendance_sessions').doc(dateStr).get();
+export async function getSession(sessionId) {
+  const doc = await db.collection('attendance_sessions').doc(sessionId).get();
   if (!doc.exists) return null;
   return { id: doc.id, ...doc.data() };
 }
 
-export async function createSession(dateStr, token, createdBy, openTime = '18:00', lateThreshold = '18:31') {
-  await db.collection('attendance_sessions').doc(dateStr).set({
-    date: dateStr,
+export async function getSessionsByDate(dateStr) {
+  const snap = await db.collection('attendance_sessions')
+    .where('date', '==', dateStr)
+    .get();
+  return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+}
+
+export async function createSession(sessionId, token, createdBy, openTime = '18:00', lateThreshold = '18:31', sessionType = null) {
+  const { date } = parseSessionId(sessionId);
+  await db.collection('attendance_sessions').doc(sessionId).set({
+    date,
+    sessionType,
     token,
     createdBy,
     isActive: true,
@@ -100,26 +110,35 @@ export async function createSession(dateStr, token, createdBy, openTime = '18:00
   });
 }
 
-export async function updateSession(dateStr, data) {
-  await db.collection('attendance_sessions').doc(dateStr).update(data);
+export async function updateSession(sessionId, data) {
+  await db.collection('attendance_sessions').doc(sessionId).update(data);
 }
 
 // ==================== Attendance Records ====================
 
-export function getRecordId(sessionDate, studentId) {
-  return `${sessionDate}_${studentId}`;
+export function getRecordId(sessionId, studentId) {
+  return `${sessionId}_${studentId}`;
 }
 
-export async function getRecord(sessionDate, studentId) {
-  const recordId = getRecordId(sessionDate, studentId);
+export async function getRecord(sessionId, studentId) {
+  const recordId = getRecordId(sessionId, studentId);
   const doc = await db.collection('attendance_records').doc(recordId).get();
   if (!doc.exists) return null;
   return { id: doc.id, ...doc.data() };
 }
 
+// 날짜 기반 조회 (통계/하위호환용)
 export async function getRecordsBySession(sessionDate) {
   const snap = await db.collection('attendance_records')
     .where('sessionDate', '==', sessionDate)
+    .get();
+  return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+}
+
+// 세션ID 기반 조회
+export async function getRecordsBySessionId(sessionId) {
+  const snap = await db.collection('attendance_records')
+    .where('sessionId', '==', sessionId)
     .get();
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
@@ -143,10 +162,13 @@ export async function getVisibleRecordsByStudent(studentId, limitCount = 52) {
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
 
-export async function createAttendanceRecord(sessionDate, studentId, studentName, studentGrade, status, method, markedBy, reason = '') {
-  const recordId = getRecordId(sessionDate, studentId);
+export async function createAttendanceRecord(sessionId, studentId, studentName, studentGrade, status, method, markedBy, reason = '') {
+  const { date, type } = parseSessionId(sessionId);
+  const recordId = getRecordId(sessionId, studentId);
   await db.collection('attendance_records').doc(recordId).set({
-    sessionDate,
+    sessionDate: date,
+    sessionId,
+    sessionType: type,
     studentId,
     studentName,
     studentGrade,
@@ -168,8 +190,8 @@ export async function updateRecord(recordId, data) {
   });
 }
 
-export async function updateReason(sessionDate, studentId, reason) {
-  const recordId = getRecordId(sessionDate, studentId);
+export async function updateReason(sessionId, studentId, reason) {
+  const recordId = getRecordId(sessionId, studentId);
   await db.collection('attendance_records').doc(recordId).update({
     reason,
     updatedAt: serverTimestamp()
@@ -178,9 +200,20 @@ export async function updateReason(sessionDate, studentId, reason) {
 
 // ==================== Real-time Listeners ====================
 
+// 날짜 기반 리스너 (대시보드 - 전체 집계용)
 export function onSessionRecords(sessionDate, callback) {
   return db.collection('attendance_records')
     .where('sessionDate', '==', sessionDate)
+    .onSnapshot(snap => {
+      const records = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      callback(records);
+    });
+}
+
+// 세션ID 기반 리스너 (QR 표시 - 특정 세션용)
+export function onSessionRecordsById(sessionId, callback) {
+  return db.collection('attendance_records')
+    .where('sessionId', '==', sessionId)
     .onSnapshot(snap => {
       const records = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       callback(records);

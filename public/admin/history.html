@@ -50,6 +50,14 @@
           </div>
         </div>
 
+        <!-- 세션 타입 -->
+        <div>
+          <label class="text-xs text-gray-500 block mb-1">모임</label>
+          <select id="session-type-filter" class="input-field !w-auto !py-1.5 text-sm">
+            <option value="all">전체</option>
+          </select>
+        </div>
+
         <!-- 학년 -->
         <div>
           <label class="text-xs text-gray-500 block mb-1">학년</label>
@@ -116,12 +124,19 @@
     import { db } from '/js/firebase-config.js';
     import { requireAdmin } from '/js/auth.js';
     import { getAllStudents, getRecordsBySession } from '/js/db.js';
+    import { SESSION_TYPES, inferLegacySessionType, getSessionTypeLabel } from '/js/session-types.js';
     import { getRecentAttendanceDays, formatDate } from '/js/utils.js';
     import { renderAdminNav } from '/js/ui.js';
 
     requireAdmin(async (user, adminData) => {
       let allStudents = [];
       let allRecords = {};
+
+      // 세션 타입 필터 옵션 생성
+      const sessionTypeFilter = document.getElementById('session-type-filter');
+      Object.entries(SESSION_TYPES).forEach(([key, info]) => {
+        sessionTypeFilter.innerHTML += `<option value="${key}">${info.label}</option>`;
+      });
 
       // 현재 날짜 기준 초기값
       const now = new Date();
@@ -235,8 +250,23 @@
       function renderStats(students, saturdays) {
         const tbody = document.getElementById('stats-body');
         let totalPresent = 0, totalLate = 0, totalAbsent = 0;
+        const typeFilter = sessionTypeFilter.value;
 
-        const sessionDates = saturdays.filter(sat => (allRecords[sat] || []).length > 0);
+        // 세션 타입 필터 적용: 각 날짜의 레코드를 타입별로 필터
+        const filteredRecords = {};
+        saturdays.forEach(sat => {
+          const records = allRecords[sat] || [];
+          if (typeFilter === 'all') {
+            filteredRecords[sat] = records;
+          } else {
+            filteredRecords[sat] = records.filter(r => {
+              const type = r.sessionType || inferLegacySessionType(r.sessionDate);
+              return type === typeFilter;
+            });
+          }
+        });
+
+        const sessionDates = saturdays.filter(sat => (filteredRecords[sat] || []).length > 0);
 
         document.getElementById('overall-students').textContent = students.length;
         document.getElementById('overall-sessions').textContent = sessionDates.length;
@@ -257,7 +287,7 @@
           let present = 0, late = 0, absent = 0;
 
           sessionDates.forEach(sat => {
-            const records = allRecords[sat] || [];
+            const records = filteredRecords[sat] || [];
             const record = records.find(r => r.studentId === s.id);
             if (record) {
               if (record.status === 'present') present++;
@@ -296,6 +326,7 @@
       }
 
       // 필터 이벤트
+      sessionTypeFilter.addEventListener('change', loadData);
       document.getElementById('grade-filter').addEventListener('change', loadData);
       document.getElementById('month-picker').addEventListener('change', () => {
         // 빠른선택 버튼 active 업데이트

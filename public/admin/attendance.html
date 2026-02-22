@@ -22,6 +22,9 @@
       <h1 class="text-xl font-bold text-gray-900">출석 관리</h1>
       <div class="flex items-center gap-2">
         <input type="date" id="date-picker" class="input-field !w-auto !py-1.5 text-sm">
+        <select id="session-type-filter" class="input-field !w-auto !py-1.5 text-sm">
+          <option value="all">전체</option>
+        </select>
       </div>
     </div>
 
@@ -58,7 +61,8 @@
   <script type="module">
     import { db } from '/js/firebase-config.js';
     import { requireAdmin } from '/js/auth.js';
-    import { getAllStudents, getRecordsBySession, createAttendanceRecord, getSession, createSession } from '/js/db.js';
+    import { getAllStudents, getRecordsBySession, getRecordsBySessionId, getSessionsByDate, createAttendanceRecord, getSession, createSession } from '/js/db.js';
+    import { SESSION_TYPES, getSessionId, getSessionTypeLabel } from '/js/session-types.js';
     import { getTodayDateString, formatDate, formatTime, getRecentAttendanceDays } from '/js/utils.js';
     import { renderAdminNav, showToast, createStatusBadge, showModal, showPromptModal } from '/js/ui.js';
 
@@ -67,18 +71,38 @@
       let currentRecords = [];
       let currentFilter = 'all';
       let currentDate = getTodayDateString();
+      let currentSessionType = 'all';
+      let dateSessions = [];
 
       const datePicker = document.getElementById('date-picker');
+      const sessionFilter = document.getElementById('session-type-filter');
       datePicker.value = currentDate;
+
+      async function loadSessionsForDate() {
+        dateSessions = await getSessionsByDate(currentDate);
+        sessionFilter.innerHTML = '<option value="all">전체</option>';
+        dateSessions.forEach(s => {
+          const label = getSessionTypeLabel(s.sessionType) || s.id;
+          sessionFilter.innerHTML += `<option value="${s.id}">${label}</option>`;
+        });
+        currentSessionType = 'all';
+      }
 
       async function loadData() {
         const list = document.getElementById('student-list');
         list.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div></div>';
 
         try {
+          await loadSessionsForDate();
+          let recordsPromise;
+          if (currentSessionType === 'all') {
+            recordsPromise = getRecordsBySession(currentDate);
+          } else {
+            recordsPromise = getRecordsBySessionId(currentSessionType);
+          }
           [allStudents, currentRecords] = await Promise.all([
             getAllStudents(),
-            getRecordsBySession(currentDate)
+            recordsPromise
           ]);
           renderList();
         } catch (e) {
@@ -157,11 +181,19 @@
 
       }
 
+      function getCurrentSessionId() {
+        if (currentSessionType !== 'all') return currentSessionType;
+        // "전체" 모드일 때 첫 번째 세션 사용, 없으면 날짜 기반 생성
+        if (dateSessions.length > 0) return dateSessions[0].id;
+        return currentDate;
+      }
+
       async function ensureSession() {
-        let session = await getSession(currentDate);
+        const sid = getCurrentSessionId();
+        let session = await getSession(sid);
         if (!session) {
           const token = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2);
-          await createSession(currentDate, token, user.uid);
+          await createSession(sid, token, user.uid);
         }
       }
 
@@ -176,10 +208,11 @@
 
           async function doMark(reason = '') {
             try {
+              const sid = getCurrentSessionId();
               await ensureSession();
-              await createAttendanceRecord(currentDate, studentId, studentName, studentGrade, status, 'manual', user.uid, reason);
+              await createAttendanceRecord(sid, studentId, studentName, studentGrade, status, 'manual', user.uid, reason);
 
-              const newRecord = { id: `${currentDate}_${studentId}`, sessionDate: currentDate, studentId, studentName, studentGrade, status, markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false };
+              const newRecord = { id: `${sid}_${studentId}`, sessionDate: currentDate, sessionId: sid, studentId, studentName, studentGrade, status, markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false };
               currentRecords = currentRecords.filter(r => r.studentId !== studentId);
               currentRecords.push(newRecord);
               renderList();
@@ -209,13 +242,14 @@
         showPromptModal('일괄 결석 처리', `결석 미처리 학생 ${unmarked.length}명을 결석 처리합니다.`, '결석 사유를 입력하세요 (선택)', async (reason) => {
           await ensureSession();
 
+          const sid = getCurrentSessionId();
           const promises = unmarked.map(s =>
-            createAttendanceRecord(currentDate, s.id, s.name, s.grade, 'absent', 'manual', user.uid, reason)
+            createAttendanceRecord(sid, s.id, s.name, s.grade, 'absent', 'manual', user.uid, reason)
           );
           await Promise.all(promises);
 
           for (const s of unmarked) {
-            currentRecords.push({ id: `${currentDate}_${s.id}`, sessionDate: currentDate, studentId: s.id, studentName: s.name, studentGrade: s.grade, status: 'absent', markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false });
+            currentRecords.push({ id: `${sid}_${s.id}`, sessionDate: currentDate, sessionId: sid, studentId: s.id, studentName: s.name, studentGrade: s.grade, status: 'absent', markedAt: new Date(), markedBy: user.uid, method: 'manual', reason, isHidden: false });
           }
           renderList();
           showToast(`${unmarked.length}명 결석 처리됨`, 'success');
@@ -226,6 +260,23 @@
       datePicker.addEventListener('change', () => {
         currentDate = datePicker.value;
         loadData();
+      });
+
+      // 세션 타입 변경
+      sessionFilter.addEventListener('change', async () => {
+        currentSessionType = sessionFilter.value;
+        const list = document.getElementById('student-list');
+        list.innerHTML = '<div class="flex items-center justify-center py-8"><div class="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600"></div></div>';
+        try {
+          if (currentSessionType === 'all') {
+            currentRecords = await getRecordsBySession(currentDate);
+          } else {
+            currentRecords = await getRecordsBySessionId(currentSessionType);
+          }
+          renderList();
+        } catch (e) {
+          list.innerHTML = '<div class="empty-state"><p>데이터를 불러올 수 없습니다</p></div>';
+        }
       });
 
       // 필터 탭

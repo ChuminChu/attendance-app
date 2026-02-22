@@ -16,97 +16,211 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 </head>
-<body class="bg-gray-900 min-h-screen flex items-center justify-center">
-  <div class="text-center px-4 w-full max-w-lg" id="main-content">
+<body class="bg-gray-900 min-h-screen">
+  <div class="text-center px-4 w-full max-w-lg mx-auto py-6" id="main-content">
     <div class="flex items-center justify-center py-12">
       <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-white"></div>
+    </div>
+  </div>
+
+  <!-- 수동 세션 생성 모달 -->
+  <div id="manual-modal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4 hidden">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <h3 class="text-lg font-bold text-gray-900 mb-4" id="modal-title">세션 생성</h3>
+      <div class="space-y-3">
+        <div>
+          <label class="text-xs text-gray-500 block mb-1">날짜</label>
+          <input type="date" id="manual-date" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">출석 시작</label>
+            <input type="time" id="manual-open" value="19:00" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          </div>
+          <div>
+            <label class="text-xs text-gray-500 block mb-1">지각 기준</label>
+            <input type="time" id="manual-late" value="19:31" class="w-full px-3 py-2 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-3 mt-5">
+        <button id="modal-cancel" class="flex-1 py-2.5 px-4 rounded-xl border border-gray-300 text-gray-700 font-medium hover:bg-gray-50">취소</button>
+        <button id="modal-confirm" class="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 text-white font-medium hover:bg-indigo-700">생성하기</button>
+      </div>
     </div>
   </div>
 
   <script type="module">
     import { db } from '/js/firebase-config.js';
     import { requireAdmin } from '/js/auth.js';
-    import { onSessionRecords, getAllStudents } from '/js/db.js';
-    import { getOrCreateTodaySession } from '/js/session.js';
-    import { formatDate, isAttendanceDay, getTodayAttendanceConfig } from '/js/utils.js';
+    import { onSessionRecordsById, getAllStudents } from '/js/db.js';
+    import { getOrCreateAutoSession, createManualSession } from '/js/session.js';
+    import { SESSION_TYPES } from '/js/session-types.js';
+    import { formatDate, getTodayDateString, getKSTNow } from '/js/utils.js';
 
     requireAdmin(async (user, adminData) => {
       const content = document.getElementById('main-content');
-
-      if (!isAttendanceDay()) {
-        content.innerHTML = `
-          <div class="text-white text-center">
-            <svg class="w-16 h-16 mx-auto mb-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-            </svg>
-            <h2 class="text-xl font-bold mb-2">오늘은 출석일이 아닙니다</h2>
-            <p class="text-gray-400">QR코드는 토요일과 일요일에 생성됩니다</p>
-            <a href="/admin/dashboard.html" class="inline-block mt-6 px-6 py-2 bg-white/10 rounded-xl text-white hover:bg-white/20">대시보드로</a>
-          </div>
-        `;
-        return;
-      }
-
-      // 세션 생성/가져오기
-      const result = await getOrCreateTodaySession(user.uid);
-      if (!result.exists) {
-        content.innerHTML = '<p class="text-white">세션 생성에 실패했습니다</p>';
-        return;
-      }
-
-      const session = result.session;
+      const today = getTodayDateString();
+      const todayDow = getKSTNow().getDay();
       const students = await getAllStudents();
-      const qrUrl = `${window.location.origin}/student/scan.html?token=${session.token}&session=${result.date}`;
 
+      let currentUnsubscribe = null;
+      let currentSessionType = null;
+
+      // 메인 UI 렌더링
       content.innerHTML = `
-        <div class="mb-6">
+        <div class="mb-4">
           <a href="/admin/dashboard.html" class="text-gray-500 hover:text-white text-sm">&larr; 대시보드</a>
         </div>
 
         <h1 class="text-white text-xl font-bold mb-1">출석체크 QR코드</h1>
-        <p class="text-gray-400 text-sm mb-6">${formatDate(result.date)}</p>
+        <p class="text-gray-400 text-sm mb-5">${formatDate(today)}</p>
 
-        <div class="bg-white rounded-2xl p-6 inline-block mb-6">
-          <div id="qrcode" class="mx-auto"></div>
+        <!-- 세션 타입 버튼 -->
+        <div class="grid grid-cols-2 gap-2 mb-6" id="session-buttons">
+          ${Object.entries(SESSION_TYPES).map(([key, info]) => {
+            const isAuto = info.auto;
+            const isCorrectDay = isAuto && info.day === todayDow;
+            const disabled = isAuto && !isCorrectDay;
+            return `
+              <button data-type="${key}" class="session-btn px-3 py-3 rounded-xl text-sm font-medium transition-all
+                ${disabled ? 'bg-white/5 text-gray-600 cursor-not-allowed' : 'bg-white/10 text-white hover:bg-white/20'}"
+                ${disabled ? 'disabled' : ''}>
+                ${info.label}
+                ${disabled ? '<span class="block text-xs text-gray-600 mt-0.5">' + (info.day === 6 ? '토요일' : '일요일') + '만</span>' : ''}
+              </button>
+            `;
+          }).join('')}
         </div>
 
-        <div class="text-white mb-6">
-          <div class="text-4xl font-bold mb-1" id="live-count">0</div>
-          <div class="text-gray-400">/ ${students.length}명 출석</div>
-        </div>
+        <!-- QR 표시 영역 -->
+        <div id="qr-area" class="hidden">
+          <p class="text-gray-400 text-sm mb-3" id="session-label"></p>
+          <div class="bg-white rounded-2xl p-6 inline-block mb-6">
+            <div id="qrcode" class="mx-auto"></div>
+          </div>
 
-        <div class="flex gap-3 justify-center">
-          <button id="fullscreen-btn" class="px-4 py-2 bg-white/10 rounded-xl text-white text-sm hover:bg-white/20">
-            전체화면
-          </button>
-          <span class="px-4 py-2 bg-white/5 rounded-xl text-gray-500 text-sm" id="clock"></span>
+          <div class="text-white mb-6">
+            <div class="text-4xl font-bold mb-1" id="live-count">0</div>
+            <div class="text-gray-400">/ ${students.length}명 출석</div>
+          </div>
+
+          <div class="flex gap-3 justify-center">
+            <button id="fullscreen-btn" class="px-4 py-2 bg-white/10 rounded-xl text-white text-sm hover:bg-white/20">전체화면</button>
+            <span class="px-4 py-2 bg-white/5 rounded-xl text-gray-500 text-sm" id="clock"></span>
+          </div>
         </div>
       `;
 
-      // QR 생성
-      new QRCode(document.getElementById('qrcode'), {
-        text: qrUrl,
-        width: 280,
-        height: 280,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.M
+      // 세션 버튼 이벤트
+      document.getElementById('session-buttons').addEventListener('click', async (e) => {
+        const btn = e.target.closest('.session-btn');
+        if (!btn || btn.disabled) return;
+
+        const type = btn.dataset.type;
+        const info = SESSION_TYPES[type];
+
+        if (info.auto) {
+          // 자동 세션 (토요일 연습 / 주일 아침 기도)
+          btn.textContent = '생성 중...';
+          const result = await getOrCreateAutoSession(type, user.uid);
+          if (result.exists) {
+            activateSession(result.sessionId, result.session, type);
+          }
+        } else {
+          // 수동 세션 - 모달 표시
+          openManualModal(type, info.label, user.uid);
+        }
       });
 
-      // 실시간 카운트 (디바운스 - 동시 출석 시 연속 렌더링 방지)
-      let debounceTimer = null;
-      onSessionRecords(result.date, (records) => {
-        clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          const attended = records.filter(r => r.status === 'present' || r.status === 'late').length;
-          document.getElementById('live-count').textContent = attended;
-        }, 500);
+      // 수동 세션 모달
+      const modal = document.getElementById('manual-modal');
+      const modalDate = document.getElementById('manual-date');
+      const modalOpen = document.getElementById('manual-open');
+      const modalLate = document.getElementById('manual-late');
+      let pendingType = null;
+
+      modalDate.value = today;
+
+      function openManualModal(type, label, uid) {
+        pendingType = type;
+        document.getElementById('modal-title').textContent = `${label} 세션 생성`;
+        modal.classList.remove('hidden');
+      }
+
+      document.getElementById('modal-cancel').addEventListener('click', () => {
+        modal.classList.add('hidden');
       });
+
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.add('hidden');
+      });
+
+      document.getElementById('modal-confirm').addEventListener('click', async () => {
+        const dateStr = modalDate.value;
+        const openTime = modalOpen.value;
+        const lateTime = modalLate.value;
+
+        if (!dateStr || !openTime || !lateTime) return;
+
+        modal.classList.add('hidden');
+        const result = await createManualSession(user.uid, dateStr, pendingType, openTime, lateTime);
+        if (result.exists) {
+          activateSession(result.sessionId, result.session, pendingType);
+        }
+      });
+
+      // 세션 활성화 - QR 표시
+      function activateSession(sessionId, session, type) {
+        // 이전 리스너 해제
+        if (currentUnsubscribe) currentUnsubscribe();
+
+        currentSessionType = type;
+        const qrUrl = `${window.location.origin}/student/scan.html?token=${session.token}&session=${sessionId}`;
+
+        // 버튼 상태 업데이트
+        document.querySelectorAll('.session-btn').forEach(b => {
+          b.classList.remove('!bg-indigo-600');
+          const info = SESSION_TYPES[b.dataset.type];
+          if (info) b.textContent = info.label;
+        });
+        const activeBtn = document.querySelector(`[data-type="${type}"]`);
+        if (activeBtn) activeBtn.classList.add('!bg-indigo-600');
+
+        // QR 영역 표시
+        const qrArea = document.getElementById('qr-area');
+        qrArea.classList.remove('hidden');
+        document.getElementById('session-label').textContent = SESSION_TYPES[type].label;
+
+        // QR 코드 생성
+        const qrContainer = document.getElementById('qrcode');
+        qrContainer.innerHTML = '';
+        new QRCode(qrContainer, {
+          text: qrUrl,
+          width: 280,
+          height: 280,
+          colorDark: '#000000',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M
+        });
+
+        // 실시간 카운트 (디바운스)
+        let debounceTimer = null;
+        currentUnsubscribe = onSessionRecordsById(sessionId, (records) => {
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            const attended = records.filter(r => r.status === 'present' || r.status === 'late').length;
+            document.getElementById('live-count').textContent = attended;
+          }, 500);
+        });
+      }
 
       // 전체화면
-      document.getElementById('fullscreen-btn').addEventListener('click', () => {
-        if (document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen();
+      document.getElementById('main-content').addEventListener('click', (e) => {
+        if (e.target.id === 'fullscreen-btn') {
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen();
+          }
         }
       });
 
