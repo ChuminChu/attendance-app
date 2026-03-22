@@ -21,19 +21,37 @@
     <div class="flex items-center justify-between mb-6">
       <h1 class="text-xl font-bold text-gray-900">출석 관리</h1>
       <div class="flex items-center gap-2">
-        <input type="date" id="date-picker" class="input-field !w-auto !py-1.5 text-sm">
+        <button id="date-toggle" class="input-field !w-auto !py-1.5 text-sm text-left flex items-center gap-1">
+          <span id="date-label"></span>
+          <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+        </button>
         <select id="session-type-filter" class="input-field !w-auto !py-1.5 text-sm">
           <option value="all">전체</option>
         </select>
       </div>
     </div>
 
+    <!-- 커스텀 캘린더 -->
+    <div id="calendar-panel" class="card mb-4" style="display:none; max-width:360px">
+      <div class="flex items-center justify-between mb-3">
+        <button id="cal-prev" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600">&lt;</button>
+        <span id="cal-title" class="text-sm font-bold text-gray-900"></span>
+        <button id="cal-today" class="text-xs px-2.5 py-1 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200">최근</button>
+        <button id="cal-next" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600">&gt;</button>
+      </div>
+      <div class="cal-grid-7 text-xs text-gray-400 mb-1">
+        <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+      </div>
+      <div id="cal-grid" class="cal-grid-7 text-sm"></div>
+    </div>
+
     <!-- 필터 -->
-    <div class="flex gap-2 mb-4" id="status-tabs">
+    <div class="flex gap-2 mb-4 overflow-x-auto" id="status-tabs">
       <button class="tab-btn active" data-filter="all">전체</button>
       <button class="tab-btn" data-filter="present">출석</button>
       <button class="tab-btn" data-filter="late">지각</button>
       <button class="tab-btn" data-filter="absent">결석</button>
+      <button class="tab-btn" data-filter="none">미처리</button>
     </div>
 
     <!-- 통계 -->
@@ -41,6 +59,7 @@
       <span>출석 <strong class="text-green-600" id="cnt-present">0</strong></span>
       <span>지각 <strong class="text-yellow-600" id="cnt-late">0</strong></span>
       <span>결석 <strong class="text-red-600" id="cnt-absent">0</strong></span>
+      <span>미처리 <strong class="text-gray-600" id="cnt-none">0</strong></span>
     </div>
 
     <!-- 일괄 처리 -->
@@ -61,7 +80,7 @@
   <script type="module">
     import { db } from '/js/firebase-config.js';
     import { requireAdmin } from '/js/auth.js';
-    import { getAllStudents, getRecordsBySession, getRecordsBySessionId, getSessionsByDate, createAttendanceRecord, getSession, createSession } from '/js/db.js';
+    import { getAllStudents, getRecordsBySession, getRecordsBySessionId, getSessionsByDate, getSessionDatesInMonth, createAttendanceRecord, getSession, createSession } from '/js/db.js';
     import { SESSION_TYPES, getSessionId, getSessionTypeLabel } from '/js/session-types.js';
     import { getTodayDateString, formatDate, formatTime, getRecentAttendanceDays } from '/js/utils.js';
     import { renderAdminNav, showToast, createStatusBadge, showModal, showPromptModal } from '/js/ui.js';
@@ -74,9 +93,136 @@
       let currentSessionType = 'all';
       let dateSessions = [];
 
-      const datePicker = document.getElementById('date-picker');
+      const dateToggle = document.getElementById('date-toggle');
+      const dateLabel = document.getElementById('date-label');
+      const calendarPanel = document.getElementById('calendar-panel');
       const sessionFilter = document.getElementById('session-type-filter');
-      datePicker.value = currentDate;
+
+      // 캘린더 상태
+      let calYear, calMonth; // 현재 보여주는 달
+      let sessionDatesCache = {}; // 'YYYY-MM' -> Set of dates
+
+      function updateDateLabel() {
+        const d = new Date(currentDate + 'T00:00:00');
+        const m = d.getMonth() + 1;
+        const day = d.getDate();
+        const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+        dateLabel.textContent = `${m}/${day} (${dayNames[d.getDay()]})`;
+      }
+
+      function initCalMonth() {
+        const d = new Date(currentDate + 'T00:00:00');
+        calYear = d.getFullYear();
+        calMonth = d.getMonth() + 1;
+      }
+
+      async function getSessionDates(year, month) {
+        const key = `${year}-${String(month).padStart(2, '0')}`;
+        if (sessionDatesCache[key]) return sessionDatesCache[key];
+        const dates = await getSessionDatesInMonth(year, month);
+        sessionDatesCache[key] = dates;
+        return dates;
+      }
+
+      async function renderCalendar() {
+        const grid = document.getElementById('cal-grid');
+        document.getElementById('cal-title').textContent = `${calYear}년 ${calMonth}월`;
+
+        const sessionDates = await getSessionDates(calYear, calMonth);
+
+        // 이전달, 다음달 세션도 미리 로드 (빈 셀에 표시용)
+        const prevMonth = calMonth === 1 ? 12 : calMonth - 1;
+        const prevYear = calMonth === 1 ? calYear - 1 : calYear;
+        const nextMonth = calMonth === 12 ? 1 : calMonth + 1;
+        const nextYear = calMonth === 12 ? calYear + 1 : calYear;
+        const [prevDates, nextDates] = await Promise.all([
+          getSessionDates(prevYear, prevMonth),
+          getSessionDates(nextYear, nextMonth)
+        ]);
+
+        const firstDay = new Date(calYear, calMonth - 1, 1).getDay();
+        const daysInMonth = new Date(calYear, calMonth, 0).getDate();
+        const daysInPrevMonth = new Date(calYear, calMonth - 1, 0).getDate();
+
+        const todayStr = getTodayDateString();
+        let html = '';
+
+        // 이전 달 빈 칸
+        for (let i = firstDay - 1; i >= 0; i--) {
+          const day = daysInPrevMonth - i;
+          const dateStr = `${prevYear}-${String(prevMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          const hasSession = prevDates.has(dateStr);
+          html += `<div class="cal-day other-month${hasSession ? ' has-session' : ''}" data-date="${dateStr}">${day}</div>`;
+        }
+
+        // 현재 달
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateStr = `${calYear}-${String(calMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const isToday = dateStr === todayStr;
+          const isSelected = dateStr === currentDate;
+          const hasSession = sessionDates.has(dateStr);
+          let cls = 'cal-day';
+          if (isToday) cls += ' today';
+          if (isSelected) cls += ' selected';
+          if (hasSession) cls += ' has-session';
+          html += `<div class="${cls}" data-date="${dateStr}">${d}</div>`;
+        }
+
+        // 다음 달 빈 칸
+        const totalCells = firstDay + daysInMonth;
+        const remaining = totalCells % 7 === 0 ? 0 : 7 - (totalCells % 7);
+        for (let d = 1; d <= remaining; d++) {
+          const dateStr = `${nextYear}-${String(nextMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const hasSession = nextDates.has(dateStr);
+          html += `<div class="cal-day other-month${hasSession ? ' has-session' : ''}" data-date="${dateStr}">${d}</div>`;
+        }
+
+        grid.innerHTML = html;
+      }
+
+      // 캘린더 토글
+      dateToggle.addEventListener('click', () => {
+        const isOpen = calendarPanel.style.display !== 'none';
+        if (isOpen) {
+          calendarPanel.style.display = 'none';
+        } else {
+          initCalMonth();
+          calendarPanel.style.display = '';
+          renderCalendar();
+        }
+      });
+
+      // 캘린더 날짜 클릭
+      document.getElementById('cal-grid').addEventListener('click', (e) => {
+        const day = e.target.closest('.cal-day');
+        if (!day) return;
+        currentDate = day.dataset.date;
+        updateDateLabel();
+        calendarPanel.style.display = 'none';
+        loadData();
+      });
+
+      // 이전/다음 달
+      document.getElementById('cal-prev').addEventListener('click', () => {
+        calMonth--;
+        if (calMonth < 1) { calMonth = 12; calYear--; }
+        renderCalendar();
+      });
+      document.getElementById('cal-next').addEventListener('click', () => {
+        calMonth++;
+        if (calMonth > 12) { calMonth = 1; calYear++; }
+        renderCalendar();
+      });
+      document.getElementById('cal-today').addEventListener('click', () => {
+        currentDate = getTodayDateString();
+        updateDateLabel();
+        initCalMonth();
+        renderCalendar();
+        calendarPanel.style.display = 'none';
+        loadData();
+      });
+
+      updateDateLabel();
 
       async function loadSessionsForDate() {
         dateSessions = await getSessionsByDate(currentDate);
@@ -123,19 +269,21 @@
         // 통계
         const present = items.filter(i => i.status === 'present').length;
         const late = items.filter(i => i.status === 'late').length;
-        const absent = items.filter(i => i.status === 'none' || i.status === 'absent').length;
+        const absent = items.filter(i => i.status === 'absent').length;
+        const none = items.filter(i => i.status === 'none').length;
         document.getElementById('cnt-present').textContent = present;
         document.getElementById('cnt-late').textContent = late;
         document.getElementById('cnt-absent').textContent = absent;
+        document.getElementById('cnt-none').textContent = none;
 
         // 일괄 처리 버튼 표시
-        const noneCount = items.filter(i => i.status === 'none').length;
-        document.getElementById('bulk-actions').style.display = noneCount > 0 ? 'block' : 'none';
+        document.getElementById('bulk-actions').style.display = none > 0 ? 'block' : 'none';
 
         // 필터
         if (currentFilter === 'present') items = items.filter(i => i.status === 'present');
         else if (currentFilter === 'late') items = items.filter(i => i.status === 'late');
-        else if (currentFilter === 'absent') items = items.filter(i => i.status === 'none' || i.status === 'absent');
+        else if (currentFilter === 'absent') items = items.filter(i => i.status === 'absent');
+        else if (currentFilter === 'none') items = items.filter(i => i.status === 'none');
 
         if (items.length === 0) {
           list.innerHTML = '<div class="empty-state"><p>해당하는 학생이 없습니다</p></div>';
@@ -159,7 +307,7 @@
                   ${createStatusBadge(record.status)}
                   <span class="text-xs text-gray-400">${formatTime(record.markedAt)}</span>
                 ` : `
-                  <span class="text-xs text-gray-400">결석</span>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">미처리</span>
                 `}
               </div>
             </div>
@@ -256,11 +404,7 @@
         }, '결석 처리');
       });
 
-      // 날짜 변경
-      datePicker.addEventListener('change', () => {
-        currentDate = datePicker.value;
-        loadData();
-      });
+      // (캘린더에서 날짜 변경 처리)
 
       // 세션 타입 변경
       sessionFilter.addEventListener('change', async () => {

@@ -96,6 +96,18 @@ export async function getSessionsByDate(dateStr) {
   return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 }
 
+export async function getSessionDatesInMonth(year, month) {
+  const startDate = `${year}-${String(month).padStart(2, '0')}-01`;
+  const endDate = `${year}-${String(month).padStart(2, '0')}-31`;
+  const snap = await db.collection('attendance_sessions')
+    .where('date', '>=', startDate)
+    .where('date', '<=', endDate)
+    .get();
+  const dates = new Set();
+  snap.docs.forEach(doc => dates.add(doc.data().date));
+  return dates;
+}
+
 export async function createSession(sessionId, token, createdBy, openTime = '18:00', closeTime = '23:59', sessionType = null, lateThreshold = null) {
   const { date } = parseSessionId(sessionId);
   const data = {
